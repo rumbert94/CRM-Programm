@@ -317,6 +317,7 @@ export function initReports(ctx) {
       <div class="actions sticky">
         <button class="btn primary" id="rPdf">PDF herunterladen</button>
         ${r.invoiceId && db.get(r.invoiceId) ? `<a class="btn" href="#/beleg/${r.invoiceId}">Zur Rechnung →</a>` : '<button class="btn" id="toInv">In Rechnung umwandeln →</button>'}
+        ${!db.get(r.id) ? '' : '<button class="btn" id="rCopy" title="Neuer Bericht mit denselben Angaben, ohne Unterschriften, mit heutigem Datum">⧉ Als neuen Bericht kopieren</button>'}
         ${r.status === 'Abgerechnet' || isNew ? '' : '<button class="btn danger push-right" id="rDel">Löschen</button>'}
       </div>
       <p class="muted small" id="rState"></p>`, 'bericht');
@@ -545,6 +546,26 @@ export function initReports(ctx) {
         r = await db.put(r);
         toast('Rechnungsentwurf erstellt – bitte Preise prüfen');
         go('#/beleg/' + inv.id);
+      });
+      $('#rCopy') && ($('#rCopy').onclick = async () => {
+        if (!locked) {
+          collect();
+          await save();
+        }
+        // Schnellvorlage: Kunde, Vorhaben, Zeiten, Monteure, Zuschläge und Material
+        // übernehmen; Nummer, Unterschriften, Abrechnung und alte Fassungen nicht
+        const src = structuredClone(r);
+        const n = {
+          id: uid(), type: 'report', companyId: getCompanyId(), customerId: src.customerId || '', number: '', date: today(), project: src.project || '',
+          start: src.start || '', end: src.end || '', pause: src.pause || '',
+          workers: (src.workers || []).map((w) => ({ ...w, id: uid() })),
+          travel: src.travel || 'none', surcharge: ['100s', '50s'].includes(src.surcharge) ? 'none' : src.surcharge || 'none', dirt: !!src.dirt,
+          items: (src.items || []).map((i) => ({ ...i, id: uid() })),
+          notes: src.notes || '', status: 'Entwurf',
+        };
+        await db.put(n);
+        go('#/bericht/' + n.id);
+        toast('Kopie erstellt – Kunde und Datum kannst du anpassen');
       });
       $('#rDel') && ($('#rDel').onclick = async () => {
         if (!confirm('Regiebericht wirklich löschen?')) return;

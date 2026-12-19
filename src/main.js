@@ -783,7 +783,7 @@ async function viewDoc(id, params, kindForNew) {
     ${d.kind !== 'rechnung' ? '<button class="btn" id="toAbschlag">Abschlagsrechnung</button>' : ''}
     ${!d.isCreditNote && !d.isStorno && d.kind === 'rechnung' && d.locked && d.status !== 'Storniert' ? '<button class="btn danger" id="storno">Stornieren</button>' : ''}
     ${!d.locked ? '<button class="btn danger" id="del">Löschen</button>' : ''}
-    <button class="btn" id="copy">Kopieren</button>
+    <button class="btn" id="copy" title="Neuer Entwurf mit denselben Positionen und Texten, neuer Nummer und heutigem Datum">⧉ Als neuen Beleg kopieren</button>
     <button class="btn" id="pvToggle">${previewOpen() ? 'Schnellansicht aus' : 'Schnellansicht'}</button>
   </div>
   <p class="muted" id="saveState"></p>
@@ -1133,9 +1133,20 @@ async function viewDoc(id, params, kindForNew) {
   $('#toRechnung') && ($('#toRechnung').onclick = convertTo('rechnung'));
   $('#copy') && ($('#copy').onclick = async () => {
     if (!(await save())) return;
-    const n = newDoc(d.kind, { customerId: d.customerId, subject: d.subject, items: structuredClone(d.items).map((i) => ({ ...i, id: uid() })), taxMode: d.taxMode });
+    // Schnellvorlage: gleiche Positionen und Texte, neue Nummer, heutiges Datum.
+    // Den Kunden kann man im neuen Entwurf oben wechseln.
+    const n = newDoc(d.kind, {
+      customerId: d.customerId,
+      subject: d.subject,
+      intro: d.intro,
+      outro: d.outro,
+      items: structuredClone(d.items).map((i) => ({ ...i, id: uid() })),
+      taxMode: d.taxMode,
+      serviceMode: d.serviceMode === 'period' ? 'period' : 'date',
+    });
     await db.put(n);
     go('#/beleg/' + n.id);
+    toast('Kopie erstellt – Kunde und Datum kannst du oben anpassen');
   });
   $('#del') && ($('#del').onclick = async () => {
     if (!confirm('Beleg wirklich löschen?')) return;
