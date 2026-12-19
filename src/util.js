@@ -19,6 +19,22 @@ export const parseNum = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+// Kalkulation: Einkaufspreis + Aufschlag (in % oder €) → Verkaufspreis.
+// Felder an der Position: ek, markup, markupType ('%' | '€'). Nur intern,
+// erscheinen nicht auf PDF/E-Rechnung.
+export const hasEk = (it) => String(it?.ek ?? '').trim() !== '';
+export const sellPrice = (ek, markup, type = '%') => {
+  const e = parseNum(ek);
+  const m = parseNum(markup);
+  return round2(type === '€' ? e + m : e * (1 + m / 100));
+};
+export const markupFrom = (ek, price, type = '%') => {
+  const e = parseNum(ek);
+  const p = parseNum(price);
+  if (type === '€') return round2(p - e);
+  return e ? round2(((p - e) / e) * 100) : 0;
+};
+
 const eurFmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
 const numFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 });
 const num2Fmt = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

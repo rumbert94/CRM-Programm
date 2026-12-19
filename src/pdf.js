@@ -63,14 +63,14 @@ async function loadLetterhead(pdf, company) {
   const f = globalThis.__crmLetterhead || (await getFile(company.letterheadFileId));
   if (!f) return null;
   const bytes = new Uint8Array(await f.data.arrayBuffer());
-  if (f.mime === 'application/pdf') {
+  if (sniff(bytes) === 'pdf') {
     const src = await PDFDocument.load(bytes);
     const idx = src.getPageCount() > 1 ? [0, 1] : [0];
     const pages = await pdf.embedPdf(src, idx);
     return { kind: 'pdf', first: pages[0], follow: pages[1] || pages[0] };
   }
-  const img = f.mime === 'image/png' ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
-  return { kind: 'image', img };
+  const img = await embedImage(pdf, bytes);
+  return img ? { kind: 'image', img } : null;
 }
 
 function drawLetterhead(page, lh, first, layout) {
@@ -92,7 +92,40 @@ async function loadImage(pdf, fileId, override) {
   const f = override || (await getFile(fileId));
   if (!f) return null;
   const bytes = new Uint8Array(await f.data.arrayBuffer());
-  return f.mime === 'image/png' ? pdf.embedPng(bytes) : pdf.embedJpg(bytes);
+  return embedImage(pdf, bytes);
+}
+
+// Dateityp am Inhalt erkennen statt am gespeicherten MIME-Typ: Dateien aus
+// OneDrive oder vom Handy kommen teils mit falschem/leerem Typ an (z. B. ein
+// PNG als „JPEG“ → pdf-lib meldet „SOI not found in JPEG“).
+function sniff(b) {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8) return 'jpg';
+  if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) return 'pdf';
+  return 'other';
+}
+
+async function embedImage(pdf, bytes) {
+  const t = sniff(bytes);
+  try {
+    if (t === 'png') return await pdf.embedPng(bytes);
+    if (t === 'jpg') return await pdf.embedJpg(bytes);
+  } catch (e) {
+    console.warn('Bild konnte nicht direkt eingebettet werden, wandle um', e);
+  }
+  // Andere Formate (WebP, GIF, HEIC …) oder Sonderfälle: im Browser zu PNG umwandeln
+  try {
+    const bmp = await createImageBitmap(new Blob([bytes]));
+    const cv = document.createElement('canvas');
+    cv.width = bmp.width;
+    cv.height = bmp.height;
+    cv.getContext('2d').drawImage(bmp, 0, 0);
+    const png = await new Promise((r) => cv.toBlob(r, 'image/png'));
+    return await pdf.embedPng(new Uint8Array(await png.arrayBuffer()));
+  } catch (e) {
+    console.warn('Logo/Briefkopf-Bild nicht lesbar – wird weggelassen', e);
+    return null;
+  }
 }
 
 export function footerLines(c) {
