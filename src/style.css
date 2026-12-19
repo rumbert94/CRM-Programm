@@ -85,6 +85,9 @@ main { max-width: 980px; margin: 0 auto; padding: 1rem 1rem calc(5rem + env(safe
 .bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem; }
 .bar h1 { margin: 0.4rem 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.8rem 0; }
+.net-live { order: 99; margin-left: auto; align-self: center; padding: 0.45rem 0.9rem; border-radius: 999px; background: var(--card); border: 1px solid var(--line); white-space: nowrap; font-size: 0.95rem; }
+.net-live b { font-size: 1.05rem; }
+@media (max-width: 700px) { .net-live { order: -1; flex-basis: 100%; margin-left: 0; text-align: right; border: 0; background: transparent; padding: 0 0.2rem; } }
 .actions.sticky { position: sticky; bottom: 0; background: var(--bg); padding: 0.7rem 0 calc(0.7rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); margin-top: 1.5rem; z-index: 5; }
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0.5rem 1rem; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-text); font-weight: 600; }

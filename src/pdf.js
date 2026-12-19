@@ -304,7 +304,7 @@ export async function buildPdf(doc, company, customer, { zugferd = false } = {})
     } else {
       const l = n.line;
       const hasDesc = !!(it.desc && it.desc.trim());
-      const titleLines = it.title ? wrap(it.title, hasDesc ? bold : font, FS, descW) : [];
+      const titleLines = it.title ? wrap(it.title, font, FS, descW) : [];
       const descLines = hasDesc ? wrap(it.desc, font, FS, descW) : [];
       const h = (titleLines.length + descLines.length) * LH;
       if (ensure(Math.min(h, 5 * LH))) header();
@@ -315,7 +315,7 @@ export async function buildPdf(doc, company, customer, { zugferd = false } = {})
       text(fmt2(l.net), col.total, y, { align: 'right' });
       for (const tl of titleLines) {
         if (ensure(LH)) header();
-        text(tl, col.desc, y, { f: hasDesc ? bold : font });
+        text(tl, col.desc, y, { f: font });
         y -= LH;
       }
       for (const dl of descLines) {

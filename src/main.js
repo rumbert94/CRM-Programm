@@ -756,6 +756,7 @@ async function viewDoc(id, params, kindForNew) {
   </form>
 
   <div class="actions sticky">
+    <span class="net-live" title="Nettosumme des Belegs">Netto <b id="netLive">${eur(calcTotals(d, c).net)}</b></span>
     ${d.kind === 'rechnung' && d.locked
       ? '<button class="btn primary" id="zugferd">E-Rechnung (PDF) herunterladen</button><button class="btn" id="pdf">Ansehen</button><button class="btn" id="xrechnung">XRechnung (nur XML, für Behörden)</button>'
       : d.kind === 'rechnung'
@@ -832,7 +833,7 @@ async function viewDoc(id, params, kindForNew) {
       </div>` : `
       <div class="item" data-i="${i}">
         <div class="item-head"><b>Pos. ${nums[i].pos}</b>${tools(i)}</div>
-        <input data-k="title" placeholder="Kurztext (optional, wird fett gedruckt)" value="${esc(it.title)}" ${dis}>
+        <input data-k="title" placeholder="Kurztext (optional)" value="${esc(it.title)}" ${dis}>
         <textarea data-k="desc" rows="3" placeholder="Beschreibung" ${dis}>${esc(it.desc)}</textarea>
         <div class="item-row">
           <label>Menge<input data-k="qty" inputmode="decimal" value="${esc(String(it.qty ?? '').replace('.', ','))}" ${dis}></label>
@@ -848,6 +849,7 @@ async function viewDoc(id, params, kindForNew) {
   };
   const renderTotals = () => {
     const t = calcTotals(d, c);
+    if ($('#netLive')) $('#netLive').textContent = eur(t.net);
     const hrs = d.items.filter((it) => it.type !== 'title' && hasHours(it)).reduce((a, it) => a + parseNum(it.qty) * parseNum(it.hours), 0);
     const ekSum = d.items.filter((it) => it.type !== 'title' && hasEk(it)).reduce((a, it) => a + parseNum(it.qty) * parseNum(it.ek), 0);
     const ekNet = d.items.filter((it) => it.type !== 'title' && hasEk(it)).reduce((a, it) => a + parseNum(it.qty) * parseNum(it.price), 0);
@@ -1527,7 +1529,7 @@ function viewTemplates() {
   ${dl}
   ${ed ? (normMarkup(ed), '') : ''}
   ${ed ? `<form id="tf" class="grid card">
-    ${field('Kurztext (fett)', 'title', ed.title, { full: true })}
+    ${field('Kurztext', 'title', ed.title, { full: true })}
     ${field('Beschreibung', 'desc', ed.desc, { type: 'textarea', full: true })}
     ${field('Gruppe', 'group', ed.group || '', { attrs: 'list="grpList" autocomplete="off" placeholder="z. B. Heizung – neue Gruppe einfach eintippen"' })}
     ${select('Einheit', 'unit', ed.unit, UNITS.map((u) => ({ value: u.code, label: u.label })))}
