@@ -106,6 +106,72 @@ const clipLabel = () => {
   return n ? `+ Einfügen (${n})` : '';
 };
 
+// Kundenauswahl: „＋ Neuen Kunden anlegen …“ direkt in der Liste und als
+// Knopf daneben. Öffnet ein kurzes Formular, ohne die Seite zu verlassen.
+function quickCustomerSheet(onCreated) {
+  const ov = document.createElement('div');
+  ov.className = 'overlay';
+  ov.innerHTML = `<div class="sheet"><div class="bar"><h2>Neuer Kunde</h2><button type="button" class="link" data-close>Abbrechen</button></div>
+    <form id="qc" class="grid">
+      ${field('Name / Firma *', 'name', '', { attrs: 'required' })}
+      ${field('Ansprechpartner', 'contact', '')}
+      ${field('Straße, Nr.', 'street', '')}
+      ${field('PLZ', 'zip', '', { attrs: 'inputmode="numeric"' })}
+      ${field('Ort', 'city', '')}
+      ${field('Telefon', 'phone', '', { type: 'tel' })}
+      ${field('E-Mail', 'email', '', { type: 'email' })}
+      <div class="full actions"><button class="btn primary">Kunde anlegen</button></div>
+    </form><p class="muted small">Weitere Angaben kannst du später unter Kunden ergänzen.</p></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  $('[data-close]', ov).onclick = close;
+  ov.addEventListener('click', (e) => e.target === ov && close());
+  $('[name=name]', ov).focus();
+  $('#qc', ov).onsubmit = async (e) => {
+    e.preventDefault();
+    const data = formData(e.target);
+    const k = await db.put({ id: uid(), type: 'customer', companyId, number: nextCustomerNumber(company()), country: 'DE', ...data, name: data.name.trim() });
+    close();
+    toast('Kunde angelegt');
+    onCreated(k);
+  };
+}
+
+const NEW_CUST = '__neu';
+const newCustOption = `<option value="${NEW_CUST}">＋ Neuen Kunden anlegen …</option>`;
+
+function wireCustomerSelect(sel, onCreated) {
+  if (!sel || sel.disabled) return;
+  let prev = sel.value;
+  const open = () =>
+    quickCustomerSheet((k) => {
+      const o = document.createElement('option');
+      o.value = k.id;
+      o.textContent = k.name + (k.city ? ` (${k.city})` : '');
+      sel.querySelector(`option[value="${NEW_CUST}"]`)?.after(o);
+      sel.value = k.id;
+      prev = k.id;
+      if (onCreated) onCreated(k);
+      else {
+        sel.dispatchEvent(new Event('input', { bubbles: true }));
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  sel.addEventListener('input', (e) => sel.value === NEW_CUST && e.stopImmediatePropagation());
+  sel.addEventListener('change', (e) => {
+    if (sel.value === NEW_CUST) {
+      e.stopImmediatePropagation();
+      sel.value = prev;
+      open();
+    } else prev = sel.value;
+  });
+  const btn = sel.closest('label')?.querySelector('[data-newcust]');
+  if (btn) btn.onclick = (e) => {
+    e.preventDefault();
+    open();
+  };
+}
+
 function nextCustomerNumber(c) {
   const prefix = c.customerPrefix ?? 'K-';
   let max = 1000;
@@ -730,9 +796,9 @@ async function viewDoc(id, params, kindForNew) {
   ${locked ? `<p class="info">Diese Rechnung ist abgeschlossen und kann nicht mehr geändert werden (GoBD). Für Korrekturen bitte stornieren.</p>` : ''}
   <form id="f" class="grid">
     <label class="field"><span>Kunde *</span><select name="customerId" ${dis} required>
-      <option value="">– bitte wählen –</option>
+      <option value="">– bitte wählen –</option>${locked ? '' : newCustOption}
       ${customers.map((k) => `<option value="${k.id}" ${k.id === d.customerId ? 'selected' : ''}>${esc(k.name)}${k.city ? ' (' + esc(k.city) + ')' : ''}</option>`).join('')}
-    </select><small><a href="#/kunde/neu">+ neuen Kunden anlegen</a></small></label>
+    </select>${locked ? '' : '<small><button type="button" class="link" data-newcust>+ neuen Kunden anlegen</button></small>'}</label>
     ${field('Datum', 'date', d.date, { type: 'date', attrs: dis, hint: d.kind === 'rechnung' && !locked ? `Nummer beim Abschließen: <b id="nrHint">${esc(nextNumber(d.isStorno ? 'storno' : 'rechnung', c, d.date))}</b>` : '' })}
     ${d.kind === 'angebot' ? field('Gültig bis', 'validUntil', d.validUntil, { type: 'date', attrs: dis }) : ''}
     ${d.kind !== 'angebot' ? select('Leistung', 'serviceMode', d.serviceMode || 'date', [{ value: 'date', label: 'Leistungsdatum' }, { value: 'period', label: 'Leistungszeitraum' }], dis + ' id="serviceMode"') : ''}
@@ -1000,6 +1066,7 @@ async function viewDoc(id, params, kindForNew) {
       $$('#items .item').at(-1).querySelector('input').focus();
     };
   }
+  wireCustomerSelect($('#f [name=customerId]'));
   for (const f of ['#f', '#f2']) {
     $(f).addEventListener('input', autosave);
     $(f).addEventListener('change', autosave);
@@ -2175,6 +2242,8 @@ const reports = () =>
     getCompanyId: () => companyId,
     setPending: (fn) => (pendingSave = fn),
     newCustomer: () => ({ id: uid(), type: 'customer', companyId, number: nextCustomerNumber(company()), country: 'DE' }),
+    wireCustomerSelect,
+    newCustOption,
   }));
 
 async function route() {

@@ -261,9 +261,9 @@ export function initReports(ctx) {
       <form id="rf" class="report">
         <section class="rcard"><h3>Kunde & Vorhaben</h3>
           <div class="grid">
-            <label class="field"><span>Kunde *</span><select name="customerId" ${dis}><option value="">– bitte wählen –</option>${customers()
+            <label class="field"><span>Kunde *</span><select name="customerId" ${dis}><option value="">– bitte wählen –</option>${locked ? '' : ctx.newCustOption}${customers()
               .map((k) => `<option value="${k.id}" ${k.id === r.customerId ? 'selected' : ''}>${esc(k.name)}${k.city ? ' (' + esc(k.city) + ')' : ''}</option>`)
-              .join('')}</select>${locked ? '' : '<small><button type="button" class="link" id="quickCust">+ neuen Kunden anlegen</button></small>'}</label>
+              .join('')}</select>${locked ? '' : '<small><button type="button" class="link" data-newcust>+ neuen Kunden anlegen</button></small>'}</label>
             ${field('Datum', 'date', r.date, { type: 'date', attrs: dis })}
             ${field('Vorhaben / Einsatzort', 'project', r.project, { full: true, attrs: dis + ' placeholder="z. B. Armatur Badewanne, Musterstr. 1"' })}
           </div></section>
@@ -399,35 +399,6 @@ export function initReports(ctx) {
       };
     }
 
-    function quickCustomer() {
-      const ov = document.createElement('div');
-      ov.className = 'overlay';
-      ov.innerHTML = `<div class="sheet"><div class="bar"><h2>Neuer Kunde</h2><button class="link" data-close>Abbrechen</button></div>
-        <form id="qc" class="grid">
-          ${field('Name / Firma *', 'name', '', { attrs: 'required' })}
-          ${field('Straße, Nr.', 'street', '')}
-          ${field('PLZ', 'zip', '', { attrs: 'inputmode="numeric"' })}
-          ${field('Ort', 'city', '')}
-          ${field('Telefon', 'phone', '', { type: 'tel' })}
-          ${field('E-Mail', 'email', '', { type: 'email' })}
-          <div class="full actions"><button class="btn primary">Kunde anlegen</button></div>
-        </form></div>`;
-      document.body.appendChild(ov);
-      $('[data-close]', ov).onclick = () => ov.remove();
-      $('[name=name]', ov).focus();
-      $('#qc', ov).onsubmit = async (e) => {
-        e.preventDefault();
-        const data = Object.fromEntries(new FormData(e.target));
-        const base = ctx.newCustomer();
-        const k = await db.put({ ...base, ...data, country: 'DE' });
-        ov.remove();
-        collect();
-        r.customerId = k.id;
-        render();
-        await save();
-        toast('Kunde angelegt');
-      };
-    }
 
     function wire() {
       const f = $('#rf');
@@ -447,7 +418,12 @@ export function initReports(ctx) {
           toast(`${h} – Zuschlag 100 % gesetzt`);
         }
       });
-      $('#quickCust') && ($('#quickCust').onclick = quickCustomer);
+      ctx.wireCustomerSelect($('#rf [name=customerId]'), async (k) => {
+        collect();
+        r.customerId = k.id;
+        render();
+        await save();
+      });
       $('#addW') && ($('#addW').onclick = () => {
         collect();
         r.workers.push({ id: uid(), name: '', hours: '' });
