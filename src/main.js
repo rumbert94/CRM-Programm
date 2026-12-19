@@ -863,7 +863,7 @@ async function viewDoc(id, params, kindForNew) {
 
   const fEl = $('#f');
   const f2El = $('#f2');
-  const save = async () => {
+  const save = async (fromFlush = false) => {
     // Formularfelder nur übernehmen, solange dieser Beleg noch angezeigt wird
     // (verzögertes Speichern nach Seitenwechsel darf keine fremden Felder lesen)
     if (document.body.contains(fEl)) Object.assign(d, formData(fEl), f2El ? formData(f2El) : {});
@@ -874,7 +874,8 @@ async function viewDoc(id, params, kindForNew) {
     if (!d.locked) {
       await db.put(d, { silent: true });
       sync.scheduleSync();
-      if (location.hash.includes('/neu/')) history.replaceState(null, '', '#/beleg/' + d.id);
+      // Adresse nur anpassen, solange dieser Beleg angezeigt wird (nicht beim Speichern während eines Seitenwechsels)
+      if (!fromFlush && document.body.contains(fEl) && location.hash.includes('/neu/')) history.replaceState(null, '', '#/beleg/' + d.id);
     } else {
       await db.put(d, { silent: true }); // nur Status u. Ä. änderbar
     }
@@ -898,7 +899,7 @@ async function viewDoc(id, params, kindForNew) {
   const st0 = () => $('#saveState');
   // Beim Verlassen der Seite oder App-Wechsel sofort speichern
   pendingSave = async () => {
-    if (dirty) await save();
+    if (dirty) await save(true);
     dirty = false;
   };
 

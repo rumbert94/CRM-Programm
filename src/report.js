@@ -276,7 +276,7 @@ export function initReports(ctx) {
       <div class="page-head"><div><h1>Regiebericht ${r.number ? 'Nr. ' + esc(r.number) : ''}</h1><p class="sub">${esc(c.name)}</p></div>
         <span class="badge ${esc(r.status)}">${esc(r.status)}</span></div>
       ${locked ? '<p class="info">Unterschrieben – der Bericht ist gesperrt. Mit „Bericht ändern“ kannst du ihn wieder bearbeiten.</p>' : r.versions?.length ? '<p class="info">Der Bericht wurde nach der Unterschrift geändert. Bitte den Kunden neu unterschreiben lassen. Die alte Fassung bleibt unten gespeichert.</p>' : ''}
-      <form id="rf" class="report">
+      <form id="rf" class="report" data-rid="${r.id}">
         <section class="rcard"><h3>Kunde & Vorhaben</h3>
           <div class="grid">
             <label class="field"><span>Kunde *</span><select name="customerId" ${dis}><option value="">– bitte wählen –</option>${locked ? '' : ctx.newCustOption}${customers()
@@ -336,14 +336,17 @@ export function initReports(ctx) {
         <button class="btn primary" id="rPdf">PDF herunterladen</button>
         ${r.invoiceId && db.get(r.invoiceId) ? `<a class="btn" href="#/beleg/${r.invoiceId}">Zur Rechnung →</a>` : '<button class="btn" id="toInv">In Rechnung umwandeln →</button>'}
         ${!db.get(r.id) ? '' : '<button class="btn" id="rCopy" title="Neuer Bericht mit denselben Angaben, ohne Unterschriften, mit heutigem Datum">⧉ Als neuen Bericht kopieren</button>'}
-        ${r.status === 'Abgerechnet' || isNew ? '' : '<button class="btn danger push-right" id="rDel">Löschen</button>'}
+        <button class="btn danger push-right" id="rDel">Löschen</button>
       </div>
       <p class="muted small" id="rState"></p>`, 'bericht');
       wire();
     };
 
+    let deleted = false;
     const collect = () => {
+      // nur aus dem Formular dieses Berichts lesen (verzögertes Speichern nach Seitenwechsel)
       const f = $('#rf');
+      if (!f || f.dataset.rid !== r.id) return;
       r.internalNote = f.internalNote.value;
       if (locked) return;
       r.customerId = f.customerId.value;
@@ -364,11 +367,13 @@ export function initReports(ctx) {
       r.items = $$('#ritems [data-i]').map((el) => ({ id: el.dataset.i, qty: $('.i-qty', el).value, unit: $('.i-unit', el).value, desc: $('.i-desc', el).value }));
     };
     const empty = () => !r.customerId && !r.project && !(r.items || []).some((i) => i.desc?.trim());
-    const save = async () => {
+    const save = async (fromFlush = false) => {
+      if (deleted) return;
       collect();
       if (empty() && !db.get(r.id)) return;
       r = await db.put(r, { silent: true });
-      if (location.hash.includes('/neu')) history.replaceState(null, '', '#/bericht/' + r.id);
+      // Adresse nur anpassen, solange dieser Bericht angezeigt wird (nicht beim Speichern während eines Seitenwechsels)
+      if (!fromFlush && $('#rf')?.dataset.rid === r.id && location.hash.includes('/neu')) history.replaceState(null, '', '#/bericht/' + r.id);
       const st = $('#rState');
       if (st) st.textContent = 'Automatisch gespeichert ' + new Date().toLocaleTimeString('de-DE');
     };
@@ -378,7 +383,7 @@ export function initReports(ctx) {
       const t = $('#hTotal');
       if (t) t.textContent = fmtNum(totalHours(r)) + ' Std';
       $$('.w-hours').forEach((i) => (i.placeholder = fmtNum(spanHours(r))));
-      setPending(save);
+      setPending(() => save(true));
       later();
     };
 
@@ -574,8 +579,14 @@ export function initReports(ctx) {
         toast('Kopie erstellt – Kunde und Datum kannst du anpassen');
       });
       $('#rDel') && ($('#rDel').onclick = async () => {
-        if (!confirm('Regiebericht wirklich löschen?')) return;
-        await db.remove(r.id);
+        const inv = r.invoiceId && db.get(r.invoiceId);
+        const msg = r.signature
+          ? `Regiebericht${r.number ? ' ' + r.number : ''} ist unterschrieben${inv ? ' und schon abgerechnet' : ''}.\n\nBeim Löschen gehen der Bericht und die Unterschriften verloren${inv ? '. Die Rechnung bleibt bestehen' : ''}. Bewahre ihn sonst lieber auf, er ist dein Nachweis für die Arbeitszeit.\n\nTrotzdem endgültig löschen?`
+          : 'Regiebericht wirklich löschen?';
+        if (!confirm(msg)) return;
+        deleted = true;
+        if (db.get(r.id)) await db.remove(r.id);
+        toast('Regiebericht gelöscht');
         go('#/berichte');
       });
     }
