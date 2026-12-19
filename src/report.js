@@ -323,8 +323,8 @@ export function initReports(ctx) {
           ${sigBox(r.signature, 'Auftraggeber')}
           ${sigBox(r.monteurSig, 'Monteur')}
           <div class="actions">
-            ${r.signature ? '' : '<button type="button" class="btn primary big" id="signCust">✍ Kunde unterschreiben lassen</button>'}
-            ${r.monteurSig ? '' : '<button type="button" class="btn yellow" id="signMon">✍ Monteur unterschreibt</button>'}
+            ${r.signature ? '' : '<button type="button" class="btn primary big" id="signCust">✍ Unterschrift Kunde</button>'}
+            ${r.monteurSig ? '' : '<button type="button" class="btn yellow" id="signMon">✍ Unterschrift Monteur</button>'}
             ${r.signature ? '<button type="button" class="btn" id="unsign">✎ Bericht ändern</button>' : ''}
           </div>
           ${(r.versions || []).length ? `<div class="versions"><b>Frühere Fassungen</b>${r.versions
