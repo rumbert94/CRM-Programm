@@ -2234,6 +2234,56 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('pagehide', () => pendingSave && pendingSave());
 
+// Eigene Vorschlagsliste statt <datalist>: Safari auf dem iPad zeigt die
+// Vorschläge sonst an falscher Stelle (z. B. links in der Navigation).
+// Gilt für alle Eingabefelder mit list="…": die Liste erscheint direkt unter dem Feld.
+let suggestBox = null;
+function closeSuggest() {
+  suggestBox?.remove();
+  suggestBox = null;
+}
+function openSuggest(el) {
+  const dl = document.getElementById(el.dataset.list);
+  if (!dl) return closeSuggest();
+  const all = [...dl.querySelectorAll('option')].map((o) => o.value).filter(Boolean);
+  const q = el.value.trim().toLowerCase();
+  const list = all.filter((v) => !q || (v.toLowerCase().includes(q) && v.toLowerCase() !== q)).slice(0, 12);
+  if (!list.length) return closeSuggest();
+  if (!suggestBox) {
+    suggestBox = document.createElement('ul');
+    suggestBox.className = 'suggest';
+    document.body.appendChild(suggestBox);
+  }
+  suggestBox.innerHTML = list.map((v) => `<li><button type="button" data-v="${esc(v)}">${esc(v)}</button></li>`).join('');
+  const r = el.getBoundingClientRect();
+  Object.assign(suggestBox.style, { top: r.bottom + window.scrollY + 4 + 'px', left: r.left + window.scrollX + 'px', width: Math.max(r.width, 200) + 'px' });
+  // pointerdown statt click: kommt vor dem blur des Eingabefelds
+  suggestBox.onpointerdown = (e) => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    e.preventDefault();
+    el.value = b.dataset.v;
+    closeSuggest();
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+}
+document.addEventListener('focusin', (e) => {
+  const el = e.target;
+  if (el.tagName !== 'INPUT') return closeSuggest();
+  if (el.getAttribute('list')) {
+    el.dataset.list = el.getAttribute('list');
+    el.removeAttribute('list');
+    el.setAttribute('autocomplete', 'off');
+  }
+  if (el.dataset.list) openSuggest(el);
+  else closeSuggest();
+});
+document.addEventListener('input', (e) => e.target.dataset?.list && document.activeElement === e.target && openSuggest(e.target));
+document.addEventListener('focusout', (e) => e.target.dataset?.list && setTimeout(() => document.activeElement !== e.target && closeSuggest(), 150));
+window.addEventListener('hashchange', closeSuggest);
+window.addEventListener('resize', closeSuggest);
+
 // Regieberichte (eigene Datei, bekommt die gemeinsamen Bausteine übergeben)
 let reportsApi;
 const reports = () =>
