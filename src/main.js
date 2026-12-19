@@ -91,6 +91,21 @@ function nextNumber(kind, c, date) {
   return prefix + String(max + 1).padStart(digits, '0');
 }
 
+// Zwischenablage für Positionen (pro Gerät): Kopieren in einem Beleg,
+// Einfügen in einem anderen oder als Vorlage
+const CLIP = 'crmItemClip';
+const clipGet = () => {
+  try { return JSON.parse(localStorage.getItem(CLIP) || '[]'); } catch { return []; }
+};
+const clipSet = (items) => {
+  try { localStorage.setItem(CLIP, JSON.stringify(items.map((x) => structuredClone(x)))); } catch {}
+};
+const clipItems = () => clipGet().map((x) => ({ ...x, id: uid() }));
+const clipLabel = () => {
+  const n = clipGet().filter((x) => x.type !== 'title').length;
+  return n ? `+ Einfügen (${n})` : '';
+};
+
 function nextCustomerNumber(c) {
   const prefix = c.customerPrefix ?? 'K-';
   let max = 1000;
@@ -735,9 +750,9 @@ async function viewDoc(id, params, kindForNew) {
     ${field('Einleitung', 'intro', d.intro, { type: 'textarea', full: true, attrs: dis })}
   </form>
 
-  <h2>Positionen</h2>
+  <div class="bar"><h2>Positionen</h2><button class="link" id="copyAll" type="button">Alle Positionen kopieren</button></div>
   <div id="items"></div>
-  ${locked ? '' : '<div class="actions"><button class="btn" id="addItem">+ Position</button><button class="btn" id="addTitle">+ Titel</button><button class="btn" id="fromTpl">+ Aus Vorlagen</button><button class="btn ai" id="aiFill">✨ Mit KI ausfüllen</button></div>'}
+  ${locked ? '' : `<div class="actions"><button class="btn" id="addItem">+ Position</button><button class="btn" id="addTitle">+ Titel</button><button class="btn" id="fromTpl">+ Aus Vorlagen</button><button class="btn" id="fromDoc">+ Aus anderem Beleg</button><button class="btn" id="pasteItems" ${clipLabel() ? '' : 'hidden'}>${clipLabel()}</button><button class="btn ai" id="aiFill">✨ Mit KI ausfüllen</button></div>`}
   <div id="totals" class="totals"></div>
   ${d.kind === 'rechnung' && d.invoiceType === 'schluss' ? `<h2>Abzuziehende Abschlagsrechnungen</h2><div id="deductions"></div>` : ''}
   ${d.kind !== 'rechnung' ? abschlagOverview(d) : ''}
@@ -821,7 +836,14 @@ async function viewDoc(id, params, kindForNew) {
     dirty = false;
   };
 
-  const tools = (i) => locked ? '' : `<span class="item-tools"><button class="link" data-up="${i}" ${i === 0 ? 'disabled' : ''} title="nach oben">▲</button><button class="link" data-down="${i}" ${i === d.items.length - 1 ? 'disabled' : ''} title="nach unten">▼</button>${d.items[i].type === 'title' ? '' : `<button class="link" data-tpl="${i}" title="Als Vorlage speichern">☆ Vorlage</button>`}<button class="link danger" data-rm="${i}" title="entfernen">✕</button></span>`;
+  const showPaste = () => {
+    const b = $('#pasteItems');
+    if (b) {
+      b.textContent = clipLabel();
+      b.hidden = !clipLabel();
+    }
+  };
+  const tools = (i) => locked ? '' : `<span class="item-tools"><button class="link" data-up="${i}" ${i === 0 ? 'disabled' : ''} title="nach oben">▲</button><button class="link" data-down="${i}" ${i === d.items.length - 1 ? 'disabled' : ''} title="nach unten">▼</button><button class="link" data-dup="${i}" title="Darunter duplizieren">⧉ Duplizieren</button><button class="link" data-copy="${i}" title="Kopieren, um sie in einem anderen Beleg einzufügen">Kopieren</button>${d.items[i].type === 'title' ? '' : `<button class="link" data-tpl="${i}" title="Als Vorlage speichern">☆ Vorlage</button>`}<button class="link danger" data-rm="${i}" title="entfernen">✕</button></span>`;
   const renderItems = () => {
     const box = $('#items');
     const nums = numberItems(d.items);
@@ -861,6 +883,12 @@ async function viewDoc(id, params, kindForNew) {
   };
   renderItems();
 
+  $('#copyAll') && ($('#copyAll').onclick = () => {
+    if (!d.items.length) return toast('Noch keine Positionen.', 'err');
+    clipSet(d.items);
+    showPaste();
+    toast(`${d.items.length} Positionen kopiert – in einem Beleg mit „+ Einfügen“ einsetzen`);
+  });
   if (!locked) {
     $('#items').addEventListener('input', (e) => {
       const el = e.target;
@@ -917,12 +945,37 @@ async function viewDoc(id, params, kindForNew) {
         saveTemplate(it);
         return;
       }
+      if (b.dataset.copy !== undefined) {
+        clipSet([d.items[Number(b.dataset.copy)]]);
+        showPaste();
+        toast('Position kopiert – in einem Beleg mit „+ Einfügen“ einsetzen');
+        return;
+      }
+      if (b.dataset.dup !== undefined) {
+        const i = Number(b.dataset.dup);
+        d.items.splice(i + 1, 0, { ...structuredClone(d.items[i]), id: uid() });
+        toast('Position dupliziert');
+      }
       if (b.dataset.rm !== undefined) d.items.splice(Number(b.dataset.rm), 1);
       if (b.dataset.up !== undefined) mv(Number(b.dataset.up), Number(b.dataset.up) - 1);
       if (b.dataset.down !== undefined) mv(Number(b.dataset.down), Number(b.dataset.down) + 1);
       renderItems();
       autosave();
     });
+    $('#fromDoc').onclick = () =>
+      pickFromDoc(d.id, (items) => {
+        d.items.push(...items);
+        renderItems();
+        autosave();
+      });
+    $('#pasteItems').onclick = () => {
+      const items = clipItems();
+      if (!items.length) return;
+      d.items.push(...items);
+      renderItems();
+      autosave();
+      toast(items.length === 1 ? 'Position eingefügt' : `${items.length} Positionen eingefügt`);
+    };
     $('#addTitle').onclick = () => {
       d.items.push({ id: uid(), type: 'title', title: '' });
       renderItems();
@@ -1290,6 +1343,77 @@ function makeCollapsible(form, openAll = false) {
   }
 }
 
+// Positionen aus einem anderen Beleg (Angebot, Auftrag, Rechnung) übernehmen:
+// 1. Beleg wählen, 2. Positionen anhaken, 3. übernehmen
+function pickFromDoc(curId, onPick) {
+  const ov = document.createElement('div');
+  ov.className = 'overlay';
+  document.body.appendChild(ov);
+  const c = company();
+  const real = (it) => it.type !== 'title';
+  const docs = db
+    .all('doc', (x) => x.companyId === companyId && x.id !== curId && (x.items || []).some(real))
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || (b.updatedAt || 0) - (a.updatedAt || 0));
+  let kind = sessionStorage.getItem('pickDocKind') || '';
+  let q = '';
+  const close = () => ov.remove();
+  const label = (x) => `${x.isStorno ? 'Stornorechnung' : KINDS[x.kind]?.label || x.kind} ${x.number ? 'Nr. ' + x.number : '(Entwurf)'}`;
+  const firstLine = (t) => String(t || '').split('\n')[0];
+  const showList = () => {
+    ov.innerHTML = `<div class="sheet"><div class="bar"><h2>Aus anderem Beleg übernehmen</h2><button class="link" data-close>Schließen</button></div>
+      <div class="segs" style="margin-bottom:0.5rem">${[['', 'Alle'], ['angebot', 'Angebote'], ['auftrag', 'Aufträge'], ['rechnung', 'Rechnungen']].map(([k, l]) => `<button type="button" class="seg ${kind === k ? 'on' : ''}" data-kind="${k}">${l}</button>`).join('')}</div>
+      <input class="search" placeholder="Kunde, Nummer oder Betreff suchen …" id="pdQ" value="${esc(q)}"><ul class="list" id="pdList"></ul></div>`;
+    const render = () => {
+      const ql = q.trim().toLowerCase();
+      const list = docs.filter((x) => (!kind || x.kind === kind) && (!ql || [x.number, customerName(x.customerId), x.subject].join(' ').toLowerCase().includes(ql))).slice(0, 100);
+      $('#pdList', ov).innerHTML = list.length
+        ? list.map((x) => `<li><a href="javascript:void 0" data-doc="${x.id}"><div><b>${esc(label(x))}</b><br><small>${esc(customerName(x.customerId))} · ${esc(fmtDate(x.date))}${x.subject ? ' · ' + esc(firstLine(x.subject).slice(0, 60)) : ''}</small></div><div class="right">${eur(calcTotals(x, c).net)}<br><small>${x.items.filter(real).length} Pos.</small></div></a></li>`).join('')
+        : '<li class="empty" style="padding:1rem">Keine passenden Belege gefunden.</li>';
+    };
+    render();
+    $('#pdQ', ov).oninput = (e) => { q = e.target.value; render(); };
+    $$('[data-kind]', ov).forEach((b) => (b.onclick = () => {
+      kind = b.dataset.kind;
+      sessionStorage.setItem('pickDocKind', kind);
+      showList();
+    }));
+  };
+  const showItems = (src) => {
+    const nums = numberItems(src.items);
+    ov.innerHTML = `<div class="sheet"><div class="bar"><h2>${esc(label(src))}</h2><button class="link" data-close>Schließen</button></div>
+      <p class="muted small">${esc(customerName(src.customerId))} · ${esc(fmtDate(src.date))}. Hake an, was du übernehmen willst.</p>
+      <label class="sel-row" style="display:flex;align-items:center;margin:0.4rem 0"><input type="checkbox" id="pdAll" checked> Alle auswählen</label>
+      <ul class="list">${src.items.map((it, i) => it.type === 'title'
+        ? `<li><label class="row sel-row pd-row"><input type="checkbox" data-pi="${i}" checked><div class="row-main"><b>Titel ${esc(nums[i].pos)}: ${esc(it.title || '')}</b></div></label></li>`
+        : `<li><label class="row sel-row pd-row"><input type="checkbox" data-pi="${i}" checked><div class="row-main"><b>${esc(nums[i].pos)}. ${esc(it.title || firstLine(it.desc).slice(0, 80))}</b><small>${esc(fmtNum(parseNum(it.qty)))} ${esc(unitLabel(it.unit))} × ${eur(parseNum(it.price))}</small></div><div class="right"><b class="amount">${eur(calcTotals({ items: [it] }, c).net)}</b></div></label></li>`).join('')}</ul>
+      <div class="actions"><button type="button" class="btn" id="pdBack">← Anderer Beleg</button><button type="button" class="btn primary" id="pdTake">Übernehmen</button></div></div>`;
+    const boxes = () => $$('[data-pi]', ov);
+    const upd = () => {
+      const n = boxes().filter((b) => b.checked).length;
+      $('#pdTake', ov).textContent = n ? `${n} übernehmen` : 'Übernehmen';
+      $('#pdAll', ov).checked = n === boxes().length;
+    };
+    $('#pdAll', ov).onchange = (e) => { boxes().forEach((b) => (b.checked = e.target.checked)); upd(); };
+    boxes().forEach((b) => (b.onchange = upd));
+    upd();
+    $('#pdBack', ov).onclick = showList;
+    $('#pdTake', ov).onclick = () => {
+      const items = boxes().filter((b) => b.checked).map((b) => ({ ...structuredClone(src.items[Number(b.dataset.pi)]), id: uid() }));
+      if (!items.length) return toast('Bitte mindestens eine Position anhaken', 'err');
+      onPick(items);
+      close();
+      toast(items.length === 1 ? 'Position übernommen' : `${items.length} Positionen übernommen`);
+    };
+  };
+  ov.addEventListener('click', (e) => {
+    if (e.target === ov || e.target.closest('[data-close]')) return close();
+    const a = e.target.closest('[data-doc]');
+    if (a) showItems(db.get(a.dataset.doc));
+  });
+  showList();
+  $('#pdQ', ov)?.focus();
+}
+
 // Kalkulationszeile einer Position: Material (EK × Faktor bzw. + €)
 // + Monteurstunden × Stundensatz → Einzelpreis
 function calcSummary(it, c) {
@@ -1317,11 +1441,11 @@ function calcRow(it, dis, c) {
 }
 
 // ---------- Positionsvorlagen ----------
-async function saveTemplate(it) {
-  const dup = db.all('article', (a) => a.companyId === companyId && a.title === it.title && a.desc === it.desc);
+async function saveTemplate(it, { asNew = false, quiet = false } = {}) {
+  const dup = asNew ? [] : db.all('article', (a) => a.companyId === companyId && a.title === it.title && a.desc === it.desc);
   const base = dup[0] || { type: 'article', companyId, usage: 0 };
   await db.put({ ...base, title: it.title || '', desc: it.desc || '', unit: it.unit || 'H87', price: parseNum(it.price), vat: Number(it.vat ?? 19), ek: hasEk(it) ? parseNum(it.ek) : '', markup: hasEk(it) ? parseNum(it.markup) : '', markupType: it.markupType || 'x', hours: hasHours(it) ? parseNum(it.hours) : '', rate: hasHours(it) && String(it.rate ?? '').trim() !== '' ? parseNum(it.rate) : '' });
-  toast(dup.length ? 'Vorlage aktualisiert' : 'Als Vorlage gespeichert');
+  if (!quiet) toast(dup.length ? 'Vorlage aktualisiert' : 'Als Vorlage gespeichert');
 }
 
 const tplMatches = (a, q) => !q || [a.title, a.desc, a.group].join(' ').toLowerCase().includes(q.toLowerCase());
@@ -1524,7 +1648,7 @@ function viewTemplates() {
         <div class="gh-pills"><span class="pill">${arr.length} ${arr.length === 1 ? 'Vorlage' : 'Vorlagen'}</span>${g && !sel ? `<button type="button" class="link" data-ren="${esc(g)}">Umbenennen</button><button type="button" class="link danger" data-ungroup="${esc(g)}">Auflösen</button>` : ''}</div></div>
       <ul class="list flat">${arr.map(row).join('')}</ul></section>`;
   shell(`
-  ${pageHead('Positionsvorlagen', `<button class="btn" id="selMode">${sel ? 'Fertig' : 'Gruppen zuordnen'}</button><button class="btn primary" id="newTpl">+ Neue Vorlage</button>`)}
+  ${pageHead('Positionsvorlagen', `<button class="btn" id="selMode">${sel ? 'Fertig' : 'Gruppen zuordnen'}</button>${clipLabel() ? `<button class="btn" id="pasteTpl">${clipLabel().replace('+ Einfügen', '+ Kopierte als Vorlage')}</button>` : ''}<button class="btn primary" id="newTpl">+ Neue Vorlage</button>`)}
   <p class="muted">Häufige Leistungen hier ablegen oder im Beleg bei einer Position auf „☆ Vorlage“ tippen. Im Beleg fügst du sie mit „+ Aus Vorlagen“ ein. Mit Gruppen (z. B. Heizung, Sanitär, Material) behältst du den Überblick.</p>
   ${dl}
   ${ed ? (normMarkup(ed), '') : ''}
@@ -1539,7 +1663,7 @@ function viewTemplates() {
     ${field('Stundensatz €', 'rate', String(ed.rate ?? '').replace('.', ','), { attrs: `inputmode="decimal" placeholder="${parseNum(company().regie?.rate) ? fmtNum(parseNum(company().regie.rate)) + ' (Standard)' : 'leer = Standard'}"` })}
     ${field('Einzelpreis netto € (Verkauf)', 'price', ed.price != null ? String(ed.price).replace('.', ',') : '', { attrs: 'inputmode="decimal"' })}
     ${select('USt', 'vat', ed.vat ?? company().defaultVat ?? 19, vatRates(company(), ed.vat).map((v) => ({ value: v, label: fmtNum(v) + ' %' })))}
-    <div class="actions full"><button class="btn primary">Speichern</button><button type="button" class="btn" id="tplCancel">Abbrechen</button>${ed.id ? '<button type="button" class="btn danger" id="tplDel">Löschen</button>' : ''}</div>
+    <div class="actions full"><button class="btn primary">Speichern</button><button type="button" class="btn" id="tplCancel">Abbrechen</button>${ed.id ? '<button type="button" class="btn" id="tplDup">Duplizieren</button><button type="button" class="btn danger" id="tplDel">Löschen</button>' : ''}</div>
   </form>` : ''}
   ${sel ? `<div class="card sel-bar"><span id="selN">0 ausgewählt</span><input id="selGrp" list="grpList" autocomplete="off" placeholder="Gruppe wählen oder neu eintippen"><button type="button" class="btn primary" id="selApply">Zuordnen</button><button type="button" class="btn" id="selNone">Aus Gruppe nehmen</button></div>` : ''}
   <div class="toolbar">${groupChips(groups, grp, 'data-grp')}${searchBox('q', q, 'Vorlagen suchen …')}</div>
@@ -1550,6 +1674,12 @@ function viewTemplates() {
     viewTemplates();
   };
   $('#newTpl').onclick = () => reopen('neu');
+  $('#pasteTpl') && ($('#pasteTpl').onclick = async () => {
+    const items = clipGet().filter((x) => x.type !== 'title' && (x.title || x.desc));
+    for (const it of items) await saveTemplate(it, { asNew: true, quiet: true });
+    toast(items.length === 1 ? 'Als Vorlage eingefügt' : `${items.length} Vorlagen eingefügt`);
+    viewTemplates();
+  });
   $('#selMode').onclick = () => {
     ss('tplSel', sel ? '' : '1');
     reopen(null);
@@ -1618,6 +1748,14 @@ function viewTemplates() {
       else if (n === 'price' && hasEk(v)) back();
     });
     tf.markupType.addEventListener('change', () => tf.markupType.dispatchEvent(new Event('input', { bubbles: true })));
+    $('#tplDup') && ($('#tplDup').onclick = async () => {
+      const f = formData($('#tf'));
+      const ekOn = hasEk(f);
+      const copy = { ...ed, ...f, id: uid(), usage: 0, title: f.title ? f.title + ' (Kopie)' : '', desc: f.title ? f.desc : (f.desc || '') + ' (Kopie)', group: (f.group || '').trim(), price: parseNum(f.price), vat: Number(f.vat), ek: ekOn ? parseNum(f.ek) : '', markup: ekOn ? parseNum(f.markup) : '', markupType: f.markupType || 'x', hours: hasHours(f) ? parseNum(f.hours) : '', rate: String(f.rate ?? '').trim() !== '' ? parseNum(f.rate) : '' };
+      await db.put(copy);
+      toast('Vorlage dupliziert – du bearbeitest jetzt die Kopie');
+      reopen(copy.id);
+    });
     $('#tplCancel').onclick = () => reopen(null);
     $('#tplDel') && ($('#tplDel').onclick = async () => {
       if (!confirm('Vorlage löschen?')) return;

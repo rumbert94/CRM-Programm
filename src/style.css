@@ -763,3 +763,7 @@ main .searchbox { background: var(--card); }
 /* Dunkelmodus: Schrift der 6 Schaltflächen weiß */
 :root[data-theme="dark"][data-colors="farbig"] .tiles6 .tile[data-k], :root[data-theme="dark"][data-colors="farbig"] .tiles6 .tile[data-k] * { color: #fff; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"])[data-colors="farbig"] .tiles6 .tile[data-k], :root:not([data-theme="light"])[data-colors="farbig"] .tiles6 .tile[data-k] * { color: #fff; } }
+/* Positionen aus anderem Beleg übernehmen */
+.pd-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.9rem; }
+.pd-row .row-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.pd-row .right { text-align: right; white-space: nowrap; }
