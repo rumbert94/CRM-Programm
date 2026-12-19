@@ -57,6 +57,24 @@ const toMin = (t) => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 // Arbeitszeit aus Beginn/Ende/Pause in Stunden (über Mitternacht möglich)
+// Arbeitszeit wird in Viertelstunden abgerechnet, mindestens 0,25 Std:
+// 1–15 Min → 0,25 · 16–30 Min → 0,5 usw. Dafür wird das Ende passend gesetzt.
+const fromMin = (m) => {
+  const x = ((m % 1440) + 1440) % 1440;
+  return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`;
+};
+export function quarterEnd(start, end, pause) {
+  const a = toMin(start);
+  if (a === null) return end;
+  const p = parseNum(pause || 0);
+  const b = toMin(end);
+  let worked = b === null ? 0 : b - a - p;
+  // Ende vor Beginn: kurz davor = vermutlich alter Wert → neu ab Beginn; sonst über Mitternacht
+  if (b !== null && b - a < 0) worked = a - b < 6 * 60 ? 0 : worked + 1440;
+  const q = Math.max(15, Math.ceil(worked / 15) * 15);
+  return fromMin(a + p + q);
+}
+
 export function spanHours(r) {
   const a = toMin(r.start);
   const b = toMin(r.end);
@@ -237,7 +255,7 @@ export function initReports(ctx) {
       id === 'neu'
         ? {
             id: uid(), type: 'report', companyId: getCompanyId(), customerId: '', number: '', date: today(), project: '',
-            start: hhmm(nowT), end: '', pause: '', workers: [workers()[0] ? { id: uid(), workerId: workers()[0].id, name: workers()[0].name, hours: '' } : { id: uid(), name: c.owner || c.contactName || '', hours: '' }],
+            start: hhmm(nowT), end: quarterEnd(hhmm(nowT), '', ''), pause: '', workers: [workers()[0] ? { id: uid(), workerId: workers()[0].id, name: workers()[0].name, hours: '' } : { id: uid(), name: c.owner || c.contactName || '', hours: '' }],
             travel: 'none', surcharge: 'none', dirt: false, items: [{ id: uid(), qty: '1', unit: 'H87', desc: '' }], notes: '', status: 'Entwurf',
           }
         : db.get(id);
@@ -409,6 +427,18 @@ export function initReports(ctx) {
         autosave();
       });
       f.onsubmit = (e) => e.preventDefault();
+      // Ende auf volle Viertelstunde (mind. 15 Min Arbeit) setzen
+      const snapEnd = () => {
+        if (!f.start.value) return;
+        const nu = quarterEnd(f.start.value, f.end.value, f.pause.value);
+        if (nu !== f.end.value) {
+          f.end.value = nu;
+          autosave();
+        }
+      };
+      // erst beim Verlassen des Feldes, damit das Tippen nicht gestört wird
+      for (const n of ['start', 'end']) f[n]?.addEventListener('blur', snapEnd);
+      f.pause?.addEventListener('change', snapEnd);
       f.date.addEventListener('change', () => {
         const h = holidayBB(f.date.value);
         const cur = f.querySelector('[name=surcharge]:checked')?.value || 'none';
