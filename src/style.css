@@ -743,15 +743,7 @@ main .searchbox { background: var(--card); }
 :root .tiles6 .tile:hover { filter: brightness(1.08); }
 :root[data-colors="farbig"] .tiles6 .tile[data-k]:hover, :root[data-colors="farbig"] .tiles6 .tile.tile-memo[data-k]:hover { filter: none; background: color-mix(in srgb, var(--t) 55%, #fff); box-shadow: 0 0 0 3px color-mix(in srgb, var(--t) 45%, transparent), 0 0 20px 2px color-mix(in srgb, var(--t) 85%, transparent); }
 
-/* ===== 19.11.: Dunkelmodus – Schaltflächen gedämpft (blenden nicht) ===== */
-:root[data-theme="dark"][data-colors="farbig"] .tiles6 .tile[data-k] { background: color-mix(in srgb, var(--t) 30%, #161b26); color: color-mix(in srgb, var(--t) 70%, #fff); border-color: color-mix(in srgb, var(--t) 45%, #161b26); box-shadow: none; }
-:root[data-theme="dark"][data-colors="farbig"] .tiles6 .tile[data-k]:hover, :root[data-theme="dark"][data-colors="farbig"] .tiles6 .tile.tile-memo[data-k]:hover { background: color-mix(in srgb, var(--t) 45%, #161b26); box-shadow: 0 0 0 2px color-mix(in srgb, var(--t) 35%, transparent), 0 0 16px 1px color-mix(in srgb, var(--t) 40%, transparent); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"])[data-colors="farbig"] .tiles6 .tile[data-k] { background: color-mix(in srgb, var(--t) 30%, #161b26); color: color-mix(in srgb, var(--t) 70%, #fff); border-color: color-mix(in srgb, var(--t) 45%, #161b26); box-shadow: none; }
-  :root:not([data-theme="light"])[data-colors="farbig"] .tiles6 .tile[data-k]:hover, :root:not([data-theme="light"])[data-colors="farbig"] .tiles6 .tile.tile-memo[data-k]:hover { background: color-mix(in srgb, var(--t) 45%, #161b26); box-shadow: 0 0 0 2px color-mix(in srgb, var(--t) 35%, transparent), 0 0 16px 1px color-mix(in srgb, var(--t) 40%, transparent); }
-}
-:root[data-theme="dark"] { --t-angebot: #ffb36b; --t-auftrag: #ff8a3d; --t-rechnung: #ff7070; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --t-angebot: #ffb36b; --t-auftrag: #ff8a3d; --t-rechnung: #ff7070; } }
+/* Dunkelmodus: die 6 Schaltflächen behalten bewusst die Farben des hellen Modus (Wunsch 19.12.) */
 
 /* ===== 19.11.: Dunkelmodus – Inhalte heben sich vom Hintergrund ab ===== */
 :root[data-theme="dark"] { --panel: #0d1014; }
@@ -760,9 +752,6 @@ main .searchbox { background: var(--card); }
   :root:not([data-theme="light"]) { --panel: #0d1014; }
   :root:not([data-theme="light"]) main { --card: #1f252e; --line: #343c48; }
 }
-/* Dunkelmodus: Schrift der 6 Schaltflächen weiß */
-:root[data-theme="dark"][data-colors="farbig"] .tiles6 .tile[data-k], :root[data-theme="dark"][data-colors="farbig"] .tiles6 .tile[data-k] * { color: #fff; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"])[data-colors="farbig"] .tiles6 .tile[data-k], :root:not([data-theme="light"])[data-colors="farbig"] .tiles6 .tile[data-k] * { color: #fff; } }
 /* Positionen aus anderem Beleg übernehmen */
 .pd-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.9rem; }
 .pd-row .row-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
