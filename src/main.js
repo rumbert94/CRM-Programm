@@ -68,10 +68,14 @@ function toast(msg, kind = '') {
   setTimeout(() => (t.classList.remove('show'), setTimeout(() => t.remove(), 300)), 3500);
 }
 
-function nextNumber(kind, c) {
-  const { prefix, digits } = numberPrefix(kind, c);
+// Nummer richtet sich nach dem Jahr des Belegdatums: eine Rechnung mit Datum
+// im Jahr 2027 bekommt 2701, 2702 … – auch wenn sie schon 2026 erstellt wird.
+function nextNumber(kind, c, date) {
+  const dt = date ? new Date(String(date).slice(0, 10) + 'T12:00:00') : new Date();
+  const when = Number.isNaN(dt.getTime()) ? new Date() : dt;
+  const { prefix, digits } = numberPrefix(kind, c, when);
   const cfg = c.numbering?.[kind] || {};
-  const startApplies = !cfg.startYear || Number(cfg.startYear) === new Date().getFullYear();
+  const startApplies = !cfg.startYear || Number(cfg.startYear) === when.getFullYear();
   let max = startApplies ? Number(cfg.start || 1) - 1 : 0;
   for (const d of db.allRaw()) {
     if (d.type !== 'doc' || d.companyId !== c.id || !d.number) continue;
@@ -570,7 +574,7 @@ function newDoc(kind, fields = {}) {
     d.serviceDate = d.serviceDate || date;
     d.paymentTerms = paymentText(c, d.dueDate, 'rechnung');
   } else {
-    d.number = nextNumber(kind, c);
+    d.number = nextNumber(kind, c, date);
     d.paymentTerms = paymentText(c, null, kind);
   }
   return d;
@@ -714,7 +718,7 @@ async function viewDoc(id, params, kindForNew) {
       <option value="">– bitte wählen –</option>
       ${customers.map((k) => `<option value="${k.id}" ${k.id === d.customerId ? 'selected' : ''}>${esc(k.name)}${k.city ? ' (' + esc(k.city) + ')' : ''}</option>`).join('')}
     </select><small><a href="#/kunde/neu">+ neuen Kunden anlegen</a></small></label>
-    ${field('Datum', 'date', d.date, { type: 'date', attrs: dis })}
+    ${field('Datum', 'date', d.date, { type: 'date', attrs: dis, hint: d.kind === 'rechnung' && !locked ? `Nummer beim Abschließen: <b id="nrHint">${esc(nextNumber(d.isStorno ? 'storno' : 'rechnung', c, d.date))}</b>` : '' })}
     ${d.kind === 'angebot' ? field('Gültig bis', 'validUntil', d.validUntil, { type: 'date', attrs: dis }) : ''}
     ${d.kind !== 'angebot' ? select('Leistung', 'serviceMode', d.serviceMode || 'date', [{ value: 'date', label: 'Leistungsdatum' }, { value: 'period', label: 'Leistungszeitraum' }], dis + ' id="serviceMode"') : ''}
     ${d.kind !== 'angebot' ? `<span class="svc-date" ${d.serviceMode === 'period' ? 'hidden' : ''}>${field('Leistungsdatum', 'serviceDate', d.serviceDate, { type: 'date', attrs: dis })}</span>
@@ -921,6 +925,9 @@ async function viewDoc(id, params, kindForNew) {
     $(f).addEventListener('change', autosave);
     $(f).onsubmit = (e) => e.preventDefault();
   }
+  $('#nrHint') && $('[name=date]').addEventListener('change', (e) => {
+    $('#nrHint').textContent = nextNumber(d.isStorno ? 'storno' : 'rechnung', c, e.target.value);
+  });
   $('[name=dueDate]')?.addEventListener('change', (e) => {
     const pt = $('[name=paymentTerms]');
     if (pt && !locked && pt.value === (d.autoTexts?.paymentTerms || '')) {
@@ -1062,7 +1069,7 @@ async function viewDoc(id, params, kindForNew) {
     const problems = checkEInvoice({ ...d, number: 'x' }, c, k, 'zugferd');
     if (problems.length && !confirm('Für eine gültige E-Rechnung fehlt noch:\n• ' + problems.join('\n• ') + '\n\nTrotzdem abschließen?')) return;
     if (!confirm(`${d.isStorno ? 'Stornorechnung' : 'Rechnung'} jetzt abschließen? Danach erhält sie eine feste Nummer und kann nicht mehr geändert werden.`)) return;
-    d.number = nextNumber(d.isStorno ? 'storno' : 'rechnung', c);
+    d.number = nextNumber(d.isStorno ? 'storno' : 'rechnung', c, d.date);
     d.locked = true;
     d.lockedAt = Date.now();
     d.status = 'Versendet';
@@ -1664,6 +1671,7 @@ async function viewCompany(id) {
       ${field('Rechnungsnummer: Vorsatz', 'numbering.rechnung.prefix', pfx('rechnung'), { hint: '{JJ} = Jahr zweistellig (26), {JAHR} = 2026' })}
       ${field('Rechnungsnummer: Stellen der lfd. Nr.', 'numbering.rechnung.digits', n.rechnung?.digits ?? KINDS.rechnung.digits, { type: 'number', hint: `nächste Rechnung: <b>${esc(isNew ? '' : nextNumber('rechnung', c))}</b>` })}
       ${field('Nächste lfd. Rechnungsnr. in diesem Jahr', 'numbering.rechnung.start', n.rechnung?.startYear == new Date().getFullYear() ? n.rechnung?.start ?? '' : '', { type: 'number', hint: 'z. B. 9 → 2609, wenn du bisher bis 2608 geschrieben hast' })}
+      ${isNew ? '' : `<p class="muted small full">Die Jahreszahl richtet sich nach dem <b>Rechnungsdatum</b>: Eine Rechnung mit Datum im Jahr ${new Date().getFullYear() + 1} bekommt beim Abschließen <b>${esc(nextNumber('rechnung', c, (new Date().getFullYear() + 1) + '-01-01'))}</b>. So kannst du Rechnungen fürs neue Jahr schon jetzt vorbereiten.</p>`}
       ${isNew ? '' : `<p class="muted small full">Stornorechnungen haben einen eigenen Nummernkreis, nächste: <b>${esc(nextNumber('storno', c))}</b> (Datei S${esc(nextNumber('storno', c))}.pdf)</p>`}
       ${field('Angebotsnummer: Vorsatz', 'numbering.angebot.prefix', pfx('angebot'))}
       ${field('Angebotsnummer: Stellen', 'numbering.angebot.digits', n.angebot?.digits ?? KINDS.angebot.digits, { type: 'number' })}
