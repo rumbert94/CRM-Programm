@@ -39,6 +39,12 @@ export const sellPrice = (ek, markup, type = 'x') => {
   if (type === '%') return round2(e * (1 + parseNum(markup) / 100));
   return round2(e * (empty ? 1 : parseNum(markup)));
 };
+// Monteurstunden je Einheit × Stundensatz (leer = Standard-Stundensatz der Firma)
+export const hasHours = (it) => parseNum(it?.hours) > 0;
+export const laborRate = (it, c) => (String(it?.rate ?? '').trim() !== '' ? parseNum(it.rate) : parseNum(c?.regie?.rate));
+export const laborPrice = (it, c) => (hasHours(it) ? round2(parseNum(it.hours) * laborRate(it, c)) : 0);
+export const calcActive = (it) => hasEk(it) || hasHours(it);
+export const calcPrice = (it, c) => round2((hasEk(it) ? sellPrice(it.ek, it.markup, it.markupType) : 0) + laborPrice(it, c));
 export const markupFrom = (ek, price, type = 'x') => {
   const e = parseNum(ek);
   const p = parseNum(price);

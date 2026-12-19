@@ -132,7 +132,8 @@ input:disabled, select:disabled, textarea:disabled { opacity: 0.75; }
 .item-row label { font-size: 0.75rem; color: var(--muted); display: flex; flex-direction: column; gap: 0.2rem; }
 .item details.calc { margin: 0.4rem 0 0; padding: 0; border: 0; background: transparent; font-size: 0.85rem; }
 .item details.calc summary { color: var(--muted); font-size: 0.8rem; font-weight: 500; }
-.calc-row { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 0.5rem; align-items: end; margin-top: 0.4rem; }
+.calc-row { display: grid; grid-template-columns: 1fr 1.3fr 1fr 1.6fr; gap: 0.5rem; align-items: end; margin-top: 0.4rem; }
+.calc-row small { grid-column: 1 / -1; }
 .calc-row label { font-size: 0.75rem; color: var(--muted); display: flex; flex-direction: column; gap: 0.2rem; }
 .mk-pair { display: flex; gap: 0.3rem; }
 .mk-pair input { flex: 1; min-width: 0; }

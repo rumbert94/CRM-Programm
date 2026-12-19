@@ -9,7 +9,7 @@ import { getAiKey, setAiKey } from './ai-key.js';
 import { quickMemo, memoPage, openCount as memoOpen } from './memo.js';
 import { taskBoxHtml, wireTaskBox, runningJobs, progress, progressBar, toggleTask, jobItemRow } from './tasks.js';
 import {
-  LAYOUT_DEFAULTS, OLD_PREFIXES, docTitle, shortTitle, round2, unitLabel, numberPrefix, docFileName, numberItems, esc, uid, eur, fmtDate, fmtDateTime, today, addDays, calcTotals, parseNum, hasEk, sellPrice, markupFrom, normMarkup, UNITS, KINDS, STATUS, debounce, download, safeFile, fmtNum,
+  LAYOUT_DEFAULTS, OLD_PREFIXES, docTitle, shortTitle, round2, unitLabel, numberPrefix, docFileName, numberItems, esc, uid, eur, fmtDate, fmtDateTime, today, addDays, calcTotals, parseNum, hasEk, sellPrice, markupFrom, normMarkup, hasHours, laborRate, laborPrice, calcActive, calcPrice, UNITS, KINDS, STATUS, debounce, download, safeFile, fmtNum,
 } from './util.js';
 
 const app = document.getElementById('app');
@@ -779,8 +779,12 @@ async function viewDoc(id, params, kindForNew) {
   <button class="pv-fab" id="pvFab" aria-label="Schnellansicht">👁 Vorschau</button>`, d.kind);
   document.querySelector('main').classList.add('wide');
 
+  const fEl = $('#f');
+  const f2El = $('#f2');
   const save = async () => {
-    Object.assign(d, formData($('#f')), formData($('#f2')));
+    // Formularfelder nur übernehmen, solange dieser Beleg noch angezeigt wird
+    // (verzögertes Speichern nach Seitenwechsel darf keine fremden Felder lesen)
+    if (document.body.contains(fEl)) Object.assign(d, formData(fEl), f2El ? formData(f2El) : {});
     d.prepaid = d.invoiceType === 'schluss' ? round2((d.deductions || []).reduce((s, x) => s + x.gross, 0)) : parseNum(d.prepaid);
     d.abschlagNo = Number(d.abschlagNo) || undefined;
     const empty = !d.customerId && !d.items.length && !d.subject;
@@ -837,18 +841,20 @@ async function viewDoc(id, params, kindForNew) {
           ${c.smallBusiness ? '' : `<label>USt<select data-k="vat" ${dis}>${vatRates(c, it.vat).map((v) => `<option value="${v}" ${Number(it.vat) === v ? 'selected' : ''}>${fmtNum(v)} %</option>`).join('')}</select></label>`}
           <div class="line-total">${eur(calcTotals({ items: [it] }, c).net)}</div>
         </div>
-        ${calcRow(it, dis)}
+        ${calcRow(it, dis, c)}
       </div>`).join('')
       : '<p class="empty">Noch keine Positionen.</p>';
     renderTotals();
   };
   const renderTotals = () => {
     const t = calcTotals(d, c);
+    const hrs = d.items.filter((it) => it.type !== 'title' && hasHours(it)).reduce((a, it) => a + parseNum(it.qty) * parseNum(it.hours), 0);
     const ekSum = d.items.filter((it) => it.type !== 'title' && hasEk(it)).reduce((a, it) => a + parseNum(it.qty) * parseNum(it.ek), 0);
     const ekNet = d.items.filter((it) => it.type !== 'title' && hasEk(it)).reduce((a, it) => a + parseNum(it.qty) * parseNum(it.price), 0);
     $('#totals').innerHTML = `<div><span>Netto</span><b>${eur(t.net)}</b></div>
       ${t.groups.filter((g) => g.rate > 0).map((g) => `<div><span>USt ${fmtNum(g.rate)} %</span><b>${eur(g.tax)}</b></div>`).join('')}
       <div class="grand"><span>Gesamt</span><b>${eur(t.gross)}</b></div>
+      ${hrs ? `<div class="ek-sum muted small"><span>Monteurstunden gesamt</span><b>${fmtNum(round2(hrs))} h</b></div>` : ''}
       ${ekSum ? `<div class="ek-sum muted small"><span>Einkauf (intern)</span><b>${eur(ekSum)}</b></div><div class="ek-sum muted small"><span>Rohertrag auf diese Positionen</span><b>${eur(ekNet - ekSum)}</b></div>` : ''}`;
   };
   renderItems();
@@ -862,21 +868,36 @@ async function viewDoc(id, params, kindForNew) {
       const it = d.items[i];
       it[k] = k === 'vat' ? Number(el.value) : el.value;
       const box = el.closest('.item');
+      const setVal = (key, v) => {
+        it[key] = String(v).replace('.', ',');
+        const f = box.querySelector(`[data-k="${key}"]`);
+        if (f) f.value = it[key];
+      };
+      // Aufschlag so nachziehen, dass Material + Lohn = Einzelpreis
+      const backMarkup = () => setVal('markup', markupFrom(it.ek, parseNum(it.price) - laborPrice(it, c), it.markupType));
+      if (k === 'worker') {
+        const w = db.get(it.worker);
+        setVal('rate', w && String(w.rate ?? '').trim() !== '' ? parseNum(w.rate) : '');
+      }
       if (k === 'markupType' && hasEk(it)) {
         // Art gewechselt (Faktor ↔ €): Preis bleibt, Aufschlag wird umgerechnet
-        it.markup = String(markupFrom(it.ek, it.price, it.markupType)).replace('.', ',');
-        box.querySelector('[data-k="markup"]').value = it.markup;
-      } else if (k === 'ek' || k === 'markup') {
-        // Verkaufspreis aus EK + Aufschlag errechnen
-        if (hasEk(it)) {
-          it.price = String(sellPrice(it.ek, it.markup, it.markupType)).replace('.', ',');
-          box.querySelector('[data-k="price"]').value = it.price;
-        }
+        backMarkup();
+      } else if (['ek', 'markup', 'hours', 'rate', 'worker'].includes(k)) {
+        // Einzelpreis = EK × Faktor (bzw. + €) + Stunden × Stundensatz
+        if (calcActive(it)) setVal('price', calcPrice(it, c));
       } else if (k === 'price' && hasEk(it)) {
-        // Verkaufspreis von Hand geändert → Aufschlag passend nachziehen
-        it.markup = String(markupFrom(it.ek, it.price, it.markupType)).replace('.', ',');
-        box.querySelector('[data-k="markup"]').value = it.markup;
+        // Einzelpreis von Hand geändert → Aufschlag passend nachziehen
+        backMarkup();
       }
+      if (k === 'rate' && it.worker) {
+        const w = db.get(it.worker);
+        if (!w || parseNum(w.rate) !== parseNum(it.rate)) {
+          it.worker = '';
+          box.querySelector('[data-k="worker"]').value = '';
+        }
+      }
+      const cs = box.querySelector('.calc-sum');
+      if (cs) cs.innerHTML = calcSummary(it, c);
       const lt = box.querySelector('.line-total');
       if (lt) lt.textContent = eur(calcTotals({ items: [d.items[i]] }, c).net);
       renderTotals();
@@ -913,7 +934,7 @@ async function viewDoc(id, params, kindForNew) {
       });
     $('#fromTpl').onclick = () =>
       pickTemplate((tpl) => {
-        d.items.push({ id: uid(), title: tpl.title || '', desc: tpl.desc || '', qty: '1', unit: tpl.unit || 'H87', price: tpl.price ?? '', vat: tpl.vat ?? c.defaultVat ?? 19, ...(hasEk(tpl) ? { ek: tpl.ek, ...normMarkup({ markup: tpl.markup ?? '', markupType: tpl.markupType }) } : {}) });
+        d.items.push({ id: uid(), title: tpl.title || '', desc: tpl.desc || '', qty: '1', unit: tpl.unit || 'H87', price: tpl.price ?? '', vat: tpl.vat ?? c.defaultVat ?? 19, ...(hasEk(tpl) ? { ek: tpl.ek, ...normMarkup({ markup: tpl.markup ?? '', markupType: tpl.markupType }) } : {}), ...(hasHours(tpl) ? { hours: tpl.hours, rate: tpl.rate ?? '' } : {}) });
         db.put({ ...tpl, usage: (tpl.usage || 0) + 1 }, { silent: true });
         renderItems();
         autosave();
@@ -1267,16 +1288,29 @@ function makeCollapsible(form, openAll = false) {
   }
 }
 
-// Kalkulationszeile einer Position (Einkaufspreis + Aufschlag → Verkaufspreis)
-function calcRow(it, dis) {
+// Kalkulationszeile einer Position: Material (EK × Faktor bzw. + €)
+// + Monteurstunden × Stundensatz → Einzelpreis
+function calcSummary(it, c) {
+  if (!calcActive(it)) return 'Faktor 1,5 = 50 % Aufschlag. Ergibt den Einzelpreis. Nur intern, erscheint nicht auf dem Beleg.';
+  const parts = [];
+  if (hasEk(it)) parts.push(`Material ${eur(sellPrice(it.ek, it.markup, it.markupType))}`);
+  if (hasHours(it)) parts.push(`Lohn ${fmtNum(parseNum(it.hours))} h × ${eur(laborRate(it, c))} = ${eur(laborPrice(it, c))}`);
+  return `${parts.join(' + ')} → <b>${eur(calcPrice(it, c))}</b> je Einheit. Nur intern.`;
+}
+
+function calcRow(it, dis, c) {
   const nf = (v) => esc(String(v ?? '').replace('.', ','));
   normMarkup(it);
   const t = it.markupType;
-  return `<details class="calc"${hasEk(it) ? ' open' : ''}><summary>Kalkulation (Einkauf + Aufschlag)</summary>
+  const workers = db.all('worker', (w) => w.companyId === companyId).sort((a, b) => a.name.localeCompare(b.name));
+  const defRate = parseNum(c.regie?.rate);
+  return `<details class="calc"${calcActive(it) ? ' open' : ''}><summary>Kalkulation (Material + Monteurstunden)</summary>
     <div class="calc-row">
       <label>Einkaufspreis €<input data-k="ek" inputmode="decimal" placeholder="EK netto" value="${nf(it.ek)}" ${dis}></label>
       <label>Aufschlag<span class="mk-pair"><input data-k="markup" inputmode="decimal" placeholder="${t === '€' ? 'z. B. 25' : 'z. B. 1,5'}" value="${nf(it.markup)}" ${dis}><select data-k="markupType" ${dis}><option value="x" ${t === 'x' ? 'selected' : ''}>Faktor</option><option value="€" ${t === '€' ? 'selected' : ''}>€</option></select></span></label>
-      <small class="muted">Faktor 1,5 = 50 % Aufschlag. Ergibt den Einzelpreis. Nur intern, erscheint nicht auf dem Beleg.</small>
+      <label>Monteurstunden<input data-k="hours" inputmode="decimal" placeholder="Std. je Einheit" value="${nf(it.hours)}" ${dis}></label>
+      <label>Stundensatz €<span class="mk-pair"><input data-k="rate" inputmode="decimal" placeholder="${defRate ? fmtNum(defRate) + ' (Standard)' : 'Satz €/h'}" value="${nf(it.rate)}" ${dis}>${workers.length ? `<select data-k="worker" ${dis} title="Satz eines Monteurs übernehmen"><option value="">Standard</option>${workers.map((w) => `<option value="${w.id}" ${it.worker === w.id ? 'selected' : ''}>${esc(w.name)}${String(w.rate ?? '').trim() !== '' ? ' (' + fmtNum(parseNum(w.rate)) + ' €)' : ''}</option>`).join('')}</select>` : ''}</span></label>
+      <small class="muted calc-sum">${calcSummary(it, c)}</small>
     </div></details>`;
 }
 
@@ -1284,7 +1318,7 @@ function calcRow(it, dis) {
 async function saveTemplate(it) {
   const dup = db.all('article', (a) => a.companyId === companyId && a.title === it.title && a.desc === it.desc);
   const base = dup[0] || { type: 'article', companyId, usage: 0 };
-  await db.put({ ...base, title: it.title || '', desc: it.desc || '', unit: it.unit || 'H87', price: parseNum(it.price), vat: Number(it.vat ?? 19), ek: hasEk(it) ? parseNum(it.ek) : '', markup: hasEk(it) ? parseNum(it.markup) : '', markupType: it.markupType || 'x' });
+  await db.put({ ...base, title: it.title || '', desc: it.desc || '', unit: it.unit || 'H87', price: parseNum(it.price), vat: Number(it.vat ?? 19), ek: hasEk(it) ? parseNum(it.ek) : '', markup: hasEk(it) ? parseNum(it.markup) : '', markupType: it.markupType || 'x', hours: hasHours(it) ? parseNum(it.hours) : '', rate: hasHours(it) && String(it.rate ?? '').trim() !== '' ? parseNum(it.rate) : '' });
   toast(dup.length ? 'Vorlage aktualisiert' : 'Als Vorlage gespeichert');
 }
 
@@ -1499,6 +1533,8 @@ function viewTemplates() {
     ${select('Einheit', 'unit', ed.unit, UNITS.map((u) => ({ value: u.code, label: u.label })))}
     ${field('Einkaufspreis netto € (intern)', 'ek', hasEk(ed) ? String(ed.ek).replace('.', ',') : '', { attrs: 'inputmode="decimal" placeholder="optional"' })}
     <label class="field"><span>Aufschlag</span><span class="mk-pair"><input name="markup" inputmode="decimal" value="${esc(String(ed.markup ?? '').replace('.', ','))}" placeholder="z. B. 1,5"><select name="markupType"><option value="x" ${ed.markupType !== '€' ? 'selected' : ''}>Faktor</option><option value="€" ${ed.markupType === '€' ? 'selected' : ''}>€</option></select></span></label>
+    ${field('Monteurstunden je Einheit', 'hours', hasHours(ed) ? String(ed.hours).replace('.', ',') : '', { attrs: 'inputmode="decimal" placeholder="optional"' })}
+    ${field('Stundensatz €', 'rate', String(ed.rate ?? '').replace('.', ','), { attrs: `inputmode="decimal" placeholder="${parseNum(company().regie?.rate) ? fmtNum(parseNum(company().regie.rate)) + ' (Standard)' : 'leer = Standard'}"` })}
     ${field('Einzelpreis netto € (Verkauf)', 'price', ed.price != null ? String(ed.price).replace('.', ',') : '', { attrs: 'inputmode="decimal"' })}
     ${select('USt', 'vat', ed.vat ?? company().defaultVat ?? 19, vatRates(company(), ed.vat).map((v) => ({ value: v, label: fmtNum(v) + ' %' })))}
     <div class="actions full"><button class="btn primary">Speichern</button><button type="button" class="btn" id="tplCancel">Abbrechen</button>${ed.id ? '<button type="button" class="btn danger" id="tplDel">Löschen</button>' : ''}</div>
@@ -1564,7 +1600,7 @@ function viewTemplates() {
       e.preventDefault();
       const f = formData(e.target);
       const ekOn = hasEk(f);
-      await db.put({ ...ed, ...f, group: (f.group || '').trim(), price: parseNum(f.price), vat: Number(f.vat), ek: ekOn ? parseNum(f.ek) : '', markup: ekOn ? parseNum(f.markup) : '', markupType: f.markupType || 'x' });
+      await db.put({ ...ed, ...f, group: (f.group || '').trim(), price: parseNum(f.price), vat: Number(f.vat), ek: ekOn ? parseNum(f.ek) : '', markup: ekOn ? parseNum(f.markup) : '', markupType: f.markupType || 'x', hours: hasHours(f) ? parseNum(f.hours) : '', rate: String(f.rate ?? '').trim() !== '' ? parseNum(f.rate) : '' });
       toast('Vorlage gespeichert');
       reopen(null);
     };
@@ -1572,11 +1608,12 @@ function viewTemplates() {
     const tf = $('#tf');
     tf.addEventListener('input', (e) => {
       const n = e.target.name;
-      const v = { ek: tf.ek.value, markup: tf.markup.value, markupType: tf.markupType.value, price: tf.price.value };
-      if (!hasEk(v)) return;
-      if (n === 'markupType') tf.markup.value = String(markupFrom(v.ek, v.price, v.markupType)).replace('.', ',');
-      else if (n === 'ek' || n === 'markup') tf.price.value = String(sellPrice(v.ek, v.markup, v.markupType)).replace('.', ',');
-      else if (n === 'price') tf.markup.value = String(markupFrom(v.ek, v.price, v.markupType)).replace('.', ',');
+      const v = { ek: tf.ek.value, markup: tf.markup.value, markupType: tf.markupType.value, price: tf.price.value, hours: tf.hours.value, rate: tf.rate.value };
+      if (!calcActive(v)) return;
+      const back = () => (tf.markup.value = String(markupFrom(v.ek, parseNum(v.price) - laborPrice(v, company()), v.markupType)).replace('.', ','));
+      if (n === 'markupType') hasEk(v) && back();
+      else if (['ek', 'markup', 'hours', 'rate'].includes(n)) tf.price.value = String(calcPrice(v, company())).replace('.', ',');
+      else if (n === 'price' && hasEk(v)) back();
     });
     tf.markupType.addEventListener('change', () => tf.markupType.dispatchEvent(new Event('input', { bubbles: true })));
     $('#tplCancel').onclick = () => reopen(null);
