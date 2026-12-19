@@ -19,20 +19,31 @@ export const parseNum = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-// Kalkulation: Einkaufspreis + Aufschlag (in % oder €) → Verkaufspreis.
-// Felder an der Position: ek, markup, markupType ('%' | '€'). Nur intern,
-// erscheinen nicht auf PDF/E-Rechnung.
+// Kalkulation: Einkaufspreis + Aufschlag → Verkaufspreis. Aufschlag als
+// Faktor (markupType 'x', z. B. 1,5 = +50 %) oder fester Betrag ('€').
+// Felder an der Position: ek, markup, markupType. Nur intern, erscheinen
+// nicht auf PDF/E-Rechnung. Alte Einträge mit '%' werden zu Faktor umgerechnet.
 export const hasEk = (it) => String(it?.ek ?? '').trim() !== '';
-export const sellPrice = (ek, markup, type = '%') => {
+export const fmtCalc = (n) => String(round2(n)).replace('.', ',');
+export function normMarkup(it) {
+  if (it.markupType === '%') {
+    it.markupType = 'x';
+    if (String(it.markup ?? '').trim() !== '') it.markup = fmtCalc(Number((1 + parseNum(it.markup) / 100).toFixed(4)));
+  } else if (it.markupType !== '€') it.markupType = 'x';
+  return it;
+}
+export const sellPrice = (ek, markup, type = 'x') => {
   const e = parseNum(ek);
-  const m = parseNum(markup);
-  return round2(type === '€' ? e + m : e * (1 + m / 100));
+  const empty = String(markup ?? '').trim() === '';
+  if (type === '€') return round2(e + (empty ? 0 : parseNum(markup)));
+  if (type === '%') return round2(e * (1 + parseNum(markup) / 100));
+  return round2(e * (empty ? 1 : parseNum(markup)));
 };
-export const markupFrom = (ek, price, type = '%') => {
+export const markupFrom = (ek, price, type = 'x') => {
   const e = parseNum(ek);
   const p = parseNum(price);
   if (type === '€') return round2(p - e);
-  return e ? round2(((p - e) / e) * 100) : 0;
+  return e ? Math.round((p / e) * 10000) / 10000 : 1;
 };
 
 const eurFmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });

@@ -9,7 +9,7 @@ import { getAiKey, setAiKey } from './ai-key.js';
 import { quickMemo, memoPage, openCount as memoOpen } from './memo.js';
 import { taskBoxHtml, wireTaskBox, runningJobs, progress, progressBar, toggleTask, jobItemRow } from './tasks.js';
 import {
-  LAYOUT_DEFAULTS, OLD_PREFIXES, docTitle, shortTitle, round2, unitLabel, numberPrefix, docFileName, numberItems, esc, uid, eur, fmtDate, fmtDateTime, today, addDays, calcTotals, parseNum, hasEk, sellPrice, markupFrom, UNITS, KINDS, STATUS, debounce, download, safeFile, fmtNum,
+  LAYOUT_DEFAULTS, OLD_PREFIXES, docTitle, shortTitle, round2, unitLabel, numberPrefix, docFileName, numberItems, esc, uid, eur, fmtDate, fmtDateTime, today, addDays, calcTotals, parseNum, hasEk, sellPrice, markupFrom, normMarkup, UNITS, KINDS, STATUS, debounce, download, safeFile, fmtNum,
 } from './util.js';
 
 const app = document.getElementById('app');
@@ -862,7 +862,11 @@ async function viewDoc(id, params, kindForNew) {
       const it = d.items[i];
       it[k] = k === 'vat' ? Number(el.value) : el.value;
       const box = el.closest('.item');
-      if (k === 'ek' || k === 'markup' || k === 'markupType') {
+      if (k === 'markupType' && hasEk(it)) {
+        // Art gewechselt (Faktor ↔ €): Preis bleibt, Aufschlag wird umgerechnet
+        it.markup = String(markupFrom(it.ek, it.price, it.markupType)).replace('.', ',');
+        box.querySelector('[data-k="markup"]').value = it.markup;
+      } else if (k === 'ek' || k === 'markup') {
         // Verkaufspreis aus EK + Aufschlag errechnen
         if (hasEk(it)) {
           it.price = String(sellPrice(it.ek, it.markup, it.markupType)).replace('.', ',');
@@ -909,7 +913,7 @@ async function viewDoc(id, params, kindForNew) {
       });
     $('#fromTpl').onclick = () =>
       pickTemplate((tpl) => {
-        d.items.push({ id: uid(), title: tpl.title || '', desc: tpl.desc || '', qty: '1', unit: tpl.unit || 'H87', price: tpl.price ?? '', vat: tpl.vat ?? c.defaultVat ?? 19, ...(hasEk(tpl) ? { ek: tpl.ek, markup: tpl.markup ?? '', markupType: tpl.markupType || '%' } : {}) });
+        d.items.push({ id: uid(), title: tpl.title || '', desc: tpl.desc || '', qty: '1', unit: tpl.unit || 'H87', price: tpl.price ?? '', vat: tpl.vat ?? c.defaultVat ?? 19, ...(hasEk(tpl) ? { ek: tpl.ek, ...normMarkup({ markup: tpl.markup ?? '', markupType: tpl.markupType }) } : {}) });
         db.put({ ...tpl, usage: (tpl.usage || 0) + 1 }, { silent: true });
         renderItems();
         autosave();
@@ -1266,12 +1270,13 @@ function makeCollapsible(form, openAll = false) {
 // Kalkulationszeile einer Position (Einkaufspreis + Aufschlag → Verkaufspreis)
 function calcRow(it, dis) {
   const nf = (v) => esc(String(v ?? '').replace('.', ','));
-  const t = it.markupType === '€' ? '€' : '%';
+  normMarkup(it);
+  const t = it.markupType;
   return `<details class="calc"${hasEk(it) ? ' open' : ''}><summary>Kalkulation (Einkauf + Aufschlag)</summary>
     <div class="calc-row">
       <label>Einkaufspreis €<input data-k="ek" inputmode="decimal" placeholder="EK netto" value="${nf(it.ek)}" ${dis}></label>
-      <label>Aufschlag<span class="mk-pair"><input data-k="markup" inputmode="decimal" placeholder="z. B. 20" value="${nf(it.markup)}" ${dis}><select data-k="markupType" ${dis}><option value="%" ${t === '%' ? 'selected' : ''}>%</option><option value="€" ${t === '€' ? 'selected' : ''}>€</option></select></span></label>
-      <small class="muted">Ergibt den Einzelpreis. Nur intern, erscheint nicht auf dem Beleg.</small>
+      <label>Aufschlag<span class="mk-pair"><input data-k="markup" inputmode="decimal" placeholder="${t === '€' ? 'z. B. 25' : 'z. B. 1,5'}" value="${nf(it.markup)}" ${dis}><select data-k="markupType" ${dis}><option value="x" ${t === 'x' ? 'selected' : ''}>Faktor</option><option value="€" ${t === '€' ? 'selected' : ''}>€</option></select></span></label>
+      <small class="muted">Faktor 1,5 = 50 % Aufschlag. Ergibt den Einzelpreis. Nur intern, erscheint nicht auf dem Beleg.</small>
     </div></details>`;
 }
 
@@ -1279,7 +1284,7 @@ function calcRow(it, dis) {
 async function saveTemplate(it) {
   const dup = db.all('article', (a) => a.companyId === companyId && a.title === it.title && a.desc === it.desc);
   const base = dup[0] || { type: 'article', companyId, usage: 0 };
-  await db.put({ ...base, title: it.title || '', desc: it.desc || '', unit: it.unit || 'H87', price: parseNum(it.price), vat: Number(it.vat ?? 19), ek: hasEk(it) ? parseNum(it.ek) : '', markup: hasEk(it) ? parseNum(it.markup) : '', markupType: it.markupType || '%' });
+  await db.put({ ...base, title: it.title || '', desc: it.desc || '', unit: it.unit || 'H87', price: parseNum(it.price), vat: Number(it.vat ?? 19), ek: hasEk(it) ? parseNum(it.ek) : '', markup: hasEk(it) ? parseNum(it.markup) : '', markupType: it.markupType || 'x' });
   toast(dup.length ? 'Vorlage aktualisiert' : 'Als Vorlage gespeichert');
 }
 
@@ -1486,13 +1491,14 @@ function viewTemplates() {
   ${pageHead('Positionsvorlagen', `<button class="btn" id="selMode">${sel ? 'Fertig' : 'Gruppen zuordnen'}</button><button class="btn primary" id="newTpl">+ Neue Vorlage</button>`)}
   <p class="muted">Häufige Leistungen hier ablegen oder im Beleg bei einer Position auf „☆ Vorlage“ tippen. Im Beleg fügst du sie mit „+ Aus Vorlagen“ ein. Mit Gruppen (z. B. Heizung, Sanitär, Material) behältst du den Überblick.</p>
   ${dl}
+  ${ed ? (normMarkup(ed), '') : ''}
   ${ed ? `<form id="tf" class="grid card">
     ${field('Kurztext (fett)', 'title', ed.title, { full: true })}
     ${field('Beschreibung', 'desc', ed.desc, { type: 'textarea', full: true })}
     ${field('Gruppe', 'group', ed.group || '', { attrs: 'list="grpList" autocomplete="off" placeholder="z. B. Heizung – neue Gruppe einfach eintippen"' })}
     ${select('Einheit', 'unit', ed.unit, UNITS.map((u) => ({ value: u.code, label: u.label })))}
     ${field('Einkaufspreis netto € (intern)', 'ek', hasEk(ed) ? String(ed.ek).replace('.', ',') : '', { attrs: 'inputmode="decimal" placeholder="optional"' })}
-    <label class="field"><span>Aufschlag</span><span class="mk-pair"><input name="markup" inputmode="decimal" value="${esc(String(ed.markup ?? '').replace('.', ','))}" placeholder="z. B. 20"><select name="markupType"><option value="%" ${ed.markupType !== '€' ? 'selected' : ''}>%</option><option value="€" ${ed.markupType === '€' ? 'selected' : ''}>€</option></select></span></label>
+    <label class="field"><span>Aufschlag</span><span class="mk-pair"><input name="markup" inputmode="decimal" value="${esc(String(ed.markup ?? '').replace('.', ','))}" placeholder="z. B. 1,5"><select name="markupType"><option value="x" ${ed.markupType !== '€' ? 'selected' : ''}>Faktor</option><option value="€" ${ed.markupType === '€' ? 'selected' : ''}>€</option></select></span></label>
     ${field('Einzelpreis netto € (Verkauf)', 'price', ed.price != null ? String(ed.price).replace('.', ',') : '', { attrs: 'inputmode="decimal"' })}
     ${select('USt', 'vat', ed.vat ?? company().defaultVat ?? 19, vatRates(company(), ed.vat).map((v) => ({ value: v, label: fmtNum(v) + ' %' })))}
     <div class="actions full"><button class="btn primary">Speichern</button><button type="button" class="btn" id="tplCancel">Abbrechen</button>${ed.id ? '<button type="button" class="btn danger" id="tplDel">Löschen</button>' : ''}</div>
@@ -1558,7 +1564,7 @@ function viewTemplates() {
       e.preventDefault();
       const f = formData(e.target);
       const ekOn = hasEk(f);
-      await db.put({ ...ed, ...f, group: (f.group || '').trim(), price: parseNum(f.price), vat: Number(f.vat), ek: ekOn ? parseNum(f.ek) : '', markup: ekOn ? parseNum(f.markup) : '', markupType: f.markupType || '%' });
+      await db.put({ ...ed, ...f, group: (f.group || '').trim(), price: parseNum(f.price), vat: Number(f.vat), ek: ekOn ? parseNum(f.ek) : '', markup: ekOn ? parseNum(f.markup) : '', markupType: f.markupType || 'x' });
       toast('Vorlage gespeichert');
       reopen(null);
     };
@@ -1568,7 +1574,8 @@ function viewTemplates() {
       const n = e.target.name;
       const v = { ek: tf.ek.value, markup: tf.markup.value, markupType: tf.markupType.value, price: tf.price.value };
       if (!hasEk(v)) return;
-      if (n === 'ek' || n === 'markup' || n === 'markupType') tf.price.value = String(sellPrice(v.ek, v.markup, v.markupType)).replace('.', ',');
+      if (n === 'markupType') tf.markup.value = String(markupFrom(v.ek, v.price, v.markupType)).replace('.', ',');
+      else if (n === 'ek' || n === 'markup') tf.price.value = String(sellPrice(v.ek, v.markup, v.markupType)).replace('.', ',');
       else if (n === 'price') tf.markup.value = String(markupFrom(v.ek, v.price, v.markupType)).replace('.', ',');
     });
     tf.markupType.addEventListener('change', () => tf.markupType.dispatchEvent(new Event('input', { bubbles: true })));
