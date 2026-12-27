@@ -1,4 +1,4 @@
-# Handwerk CRM
+# Pipeline
 
 Offline-fähige Web-App (PWA) für Handwerksbetriebe: Kunden mit Notizen, Angebote, Aufträge,
 Rechnungen und E-Rechnungen (ZUGFeRD / XRechnung). Mehrere Firmen, eigener Briefkopf,
@@ -16,7 +16,7 @@ und lässt sich auf jedem Gerät „zum Startbildschirm hinzufügen“.
 - **§ 13b** (Bauleistungen, Reverse Charge) und **Kleinunternehmer § 19**
 - **ZUGFeRD 2.x / Factur-X, Profil EN 16931** (PDF/A-3 mit eingebetteter `factur-x.xml`)
 - **XRechnung 3.0** (CII-XML) für öffentliche Auftraggeber
-- **OneDrive-Sync** (App-Ordner `Apps/Handwerk CRM`), Belege werden unter `Belege/<Firma>/` abgelegt
+- **OneDrive-Sync** (App-Ordner `Apps/Handwerk CRM`, Name bleibt auch nach der Umbenennung), Belege werden unter `Belege/<Firma>/` abgelegt
 - **Datensicherung** als JSON-Datei
 
 ## Entwicklung

@@ -130,8 +130,8 @@ export async function buildDunningPdf(x, company) {
 
   pdf.setTitle(title);
   pdf.setAuthor(company.name || '');
-  pdf.setCreator('Handwerk CRM');
-  pdf.setProducer('Handwerk CRM (pdf-lib)');
+  pdf.setCreator('Pipeline');
+  pdf.setProducer('Pipeline (pdf-lib)');
   pdf.setLanguage('de-DE');
   return pdf.save();
 }

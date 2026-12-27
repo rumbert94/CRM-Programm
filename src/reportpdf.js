@@ -237,7 +237,7 @@ export async function buildReportPdf(r, company, customer) {
 
   pdf.setTitle(`Regiebericht ${r.number || ''}`.trim());
   pdf.setAuthor(company.name || '');
-  pdf.setCreator('Handwerk CRM');
+  pdf.setCreator('Pipeline');
   pdf.setLanguage('de-DE');
   return pdf.save();
 }

@@ -400,19 +400,19 @@ function shell(content, active = '') {
   app.innerHTML = `
   <header class="top">
     <button class="menu-btn" id="menuBtn" aria-label="Menü öffnen" aria-expanded="false">☰</button>
-    <div class="brand">${esc(cur?.name || 'Handwerk CRM')}</div>
+    <div class="brand">${esc(cur?.name || 'Pipeline')}</div>
     <button class="sync ${esc(s.status)}" title="${esc(s.message)}">${syncIcon(s.status)}</button>
   </header>
   <div class="layout">
     <nav class="side" id="sideNav">
       <div class="side-company">
-        ${avatar(cur?.name || 'Handwerk CRM')}
+        ${avatar(cur?.name || 'Pipeline')}
         <div class="side-company-txt">
           <select id="companySel" aria-label="Firma wählen">
             ${companies.map((c) => `<option value="${c.id}" ${c.id === companyId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
             <option value="__new">+ Neue Firma …</option>
           </select>
-          <small>${esc(cur?.city || 'Handwerk CRM')}</small>
+          <small>${esc(cur?.city || 'Pipeline')}</small>
         </div>
       </div>
       <div class="side-tools">
@@ -2289,7 +2289,7 @@ async function viewSettings() {
   <details ${clientId ? '' : 'open'}><summary>Einrichtung (einmalig)</summary>
     <ol class="howto">
       <li>Öffne <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Microsoft Entra – App-Registrierungen</a> und melde dich mit deinem Microsoft-Konto an.</li>
-      <li>„Neue Registrierung“: Name z. B. <i>Handwerk CRM</i>, Kontotypen: <i>Konten in allen Organisationsverzeichnissen und persönliche Microsoft-Konten</i>.</li>
+      <li>„Neue Registrierung“: Name z. B. <i>Pipeline</i>, Kontotypen: <i>Konten in allen Organisationsverzeichnissen und persönliche Microsoft-Konten</i>.</li>
       <li>Umleitungs-URI: Plattform <b>Single-Page-Anwendung (SPA)</b>, Adresse: <code>${esc(sync.appUrl())}</code></li>
       <li>Nach dem Anlegen die <b>Anwendungs-ID (Client-ID)</b> kopieren und hier eintragen.</li>
     </ol>
@@ -2336,7 +2336,7 @@ async function viewSettings() {
 // ---------- Erststart ----------
 function viewWelcome() {
   app.innerHTML = `<main class="welcome">
-    <h1>Willkommen bei Handwerk CRM</h1>
+    <h1>Willkommen bei Pipeline</h1>
     <p>Lege zuerst deine Firma an. Weitere Firmen kannst du jederzeit hinzufügen.</p>
     <div class="actions"><a class="btn primary" href="#/firma/neu">Firma anlegen</a></div>
     <p class="muted">Du nutzt die App schon auf einem anderen Gerät? Dann verbinde zuerst OneDrive, deine Daten werden übernommen.</p>

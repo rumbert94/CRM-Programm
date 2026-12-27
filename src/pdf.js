@@ -447,8 +447,8 @@ export async function buildPdf(doc, company, customer, { zugferd = false } = {})
   pdf.setTitle(metaTitle);
   pdf.setAuthor(company.name || '');
   pdf.setSubject(doc.subject || metaTitle);
-  pdf.setCreator('Handwerk CRM');
-  pdf.setProducer('Handwerk CRM (pdf-lib)');
+  pdf.setCreator('Pipeline');
+  pdf.setProducer('Pipeline (pdf-lib)');
   pdf.setCreationDate(now);
   pdf.setModificationDate(now);
   pdf.setLanguage('de-DE');
@@ -510,10 +510,10 @@ async function makePdfA3(pdf, iccBytes, xml, meta) {
 <dc:description><rdf:Alt><rdf:li xml:lang="x-default">${xmlEsc(meta.subject)}</rdf:li></rdf:Alt></dc:description>
 </rdf:Description>
 <rdf:Description rdf:about="" xmlns:pdf="http://ns.adobe.com/pdf/1.3/">
-<pdf:Producer>Handwerk CRM (pdf-lib)</pdf:Producer>
+<pdf:Producer>Pipeline (pdf-lib)</pdf:Producer>
 </rdf:Description>
 <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/">
-<xmp:CreatorTool>Handwerk CRM</xmp:CreatorTool>
+<xmp:CreatorTool>Pipeline</xmp:CreatorTool>
 <xmp:CreateDate>${isoDate(meta.date)}</xmp:CreateDate>
 <xmp:ModifyDate>${isoDate(meta.date)}</xmp:ModifyDate>
 </rdf:Description>
