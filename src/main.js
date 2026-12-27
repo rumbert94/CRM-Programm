@@ -7,6 +7,8 @@ import { initReports, REGIE_LEGAL_DEFAULT, TRAVEL } from './report.js';
 import { getAiKey, setAiKey } from './ai-key.js';
 import { quickMemo, memoPage, openCount as memoOpen } from './memo.js';
 import { taskBoxHtml, wireTaskBox, runningJobs, progress, progressBar, toggleTask, jobItemRow } from './tasks.js';
+import { payInfo, isOverdue, rowHint, moneyBoxHtml, wireMoneyBox, dunningSettingsHtml } from './payments.js';
+import { validIban } from './qr.js';
 import {
   LAYOUT_DEFAULTS, OLD_PREFIXES, docTitle, shortTitle, round2, unitLabel, numberPrefix, docFileName, numberItems, esc, uid, eur, fmtDate, fmtDateTime, today, addDays, calcTotals, parseNum, hasEk, sellPrice, markupFrom, normMarkup, hasHours, laborRate, laborPrice, calcActive, calcPrice, UNITS, KINDS, STATUS, debounce, download, safeFile, fmtNum, searchCustomers,
 } from './util.js';
@@ -357,7 +359,7 @@ function shell(content, active = '') {
     auftrag: docs.filter((d) => d.kind === 'auftrag' && d.status !== 'Erledigt').length,
     rechnung: docs.filter((d) => d.kind === 'rechnung' && d.status === 'Versendet').length,
   };
-  const overdue = docs.some((d) => d.kind === 'rechnung' && d.status === 'Versendet' && d.dueDate && d.dueDate < today());
+  const overdue = docs.some((d) => isOverdue(d, cur));
   // Seitenleiste: Übersicht, Stammdaten (Kunden, Vorlagen), Verkauf (Angebote, Aufträge, Rechnungen), Einstellungen
   const nav = [
     ['#/', 'Übersicht', 'home'],
@@ -483,8 +485,7 @@ function themeIcon() {
 function viewHome() {
   const c = company();
   const docs = db.all('doc', (d) => d.companyId === companyId);
-  const offen = docs.filter((d) => d.kind === 'rechnung' && d.status === 'Versendet');
-  const ueberfaellig = offen.filter((d) => d.dueDate && d.dueDate < today());
+  const ueberfaellig = docs.filter((d) => isOverdue(d, c));
   const angebote = docs.filter((d) => d.kind === 'angebot' && ['Entwurf', 'Versendet'].includes(d.status));
   const auftraege = docs.filter((d) => d.kind === 'auftrag' && d.status !== 'Erledigt');
   const sum = (arr) => arr.reduce((s, d) => s + calcTotals(d, c).gross, 0);
@@ -502,7 +503,7 @@ function viewHome() {
   <h2 class="sec">Zuletzt bearbeitet</h2>
   ${docList(recent)}
   <div class="cards stats3">
-    <a class="stat ${ueberfaellig.length ? 'warn' : ''}" data-k="ueberfaellig" href="#/belege/rechnung?f=ueberfaellig"><span>Überfällig</span><b>${eur(sum(ueberfaellig))}</b><small>${ueberfaellig.length} ${ueberfaellig.length === 1 ? 'Rechnung' : 'Rechnungen'}</small></a>
+    <a class="stat ${ueberfaellig.length ? 'warn' : ''}" data-k="ueberfaellig" href="#/belege/rechnung?f=ueberfaellig"><span>Überfällig</span><b>${eur(ueberfaellig.reduce((s, d) => s + payInfo(d, c).open, 0))}</b><small>${ueberfaellig.length} ${ueberfaellig.length === 1 ? 'Rechnung' : 'Rechnungen'}</small></a>
     <a class="stat" data-k="angebot" href="#/belege/angebot?f=offen"><span>Offene Angebote</span><b>${eur(sum(angebote))}</b><small>${angebote.length} ${angebote.length === 1 ? 'Angebot' : 'Angebote'}</small></a>
     <a class="stat" data-k="auftrag" href="#/belege/auftrag"><span>Laufende Aufträge</span><b>${eur(sum(auftraege))}</b><small>${auftraege.length} ${auftraege.length === 1 ? 'Auftrag' : 'Aufträge'}</small></a>
   </div>
@@ -567,15 +568,16 @@ function viewTasks() {
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 function docRow(d, c) {
-  const overdue = d.kind === 'rechnung' && d.status === 'Versendet' && d.dueDate && d.dueDate < today();
+  const overdue = isOverdue(d, c);
+  const hint = rowHint(d, c);
   const cust = d.customerSnapshot?.name || customerName(d.customerId);
   return `<li><a class="row" href="#/beleg/${d.id}">
     <span class="row-ic" data-k="${d.kind}">${icon(d.kind)}</span>
     ${avatar(cust === '–' ? '' : cust)}
     <div class="row-main"><b>${esc(cust === '–' ? 'Ohne Kunde' : cust)}</b>
-      <small>${esc(shortTitle(d))} ${esc(d.number || '(Entwurf)')}${d.subject ? ' · ' + esc(d.subject.split('\n')[0]) : ''}</small></div>
+      <small>${esc(shortTitle(d))} ${esc(d.number || '(Entwurf)')}${hint.letter ? ' · ' + esc(hint.letter) : ''}${d.subject ? ' · ' + esc(d.subject.split('\n')[0]) : ''}</small></div>
     <span class="badge ${overdue ? 'warn' : esc(d.status)}">${overdue ? 'überfällig' : esc(d.status)}</span>
-    <b class="amount">${eur(calcTotals(d, c).gross)}</b>${icon('chevron', 'chev')}
+    <span class="amount-box"><b class="amount">${eur(calcTotals(d, c).gross)}</b>${hint.note ? `<small>${hint.note}</small>` : ''}</span>${icon('chevron', 'chev')}
   </a></li>`;
 }
 // Belegliste, optional nach Monaten gruppiert (wie Karten mit Kopfzeile)
@@ -692,11 +694,10 @@ function viewDocs(kind, params) {
   const f = params.get('f') || '';
   const q = (sessionStorage.getItem('docQ' + kind) || '').toLowerCase();
   const all = db.all('doc', (d) => d.companyId === companyId && d.kind === kind);
-  const isOverdue = (d) => d.status === 'Versendet' && d.dueDate && d.dueDate < today();
   const chips = {
     angebot: [['', 'Alle'], ['entwurf', 'Entwürfe', (d) => d.status === 'Entwurf'], ['offen', 'Offen', (d) => d.status === 'Versendet'], ['angenommen', 'Angenommen', (d) => d.status === 'Angenommen'], ['abgelehnt', 'Abgelehnt', (d) => d.status === 'Abgelehnt']],
     auftrag: [['', 'Alle'], ['offen', 'Offen', (d) => d.status === 'Offen'], ['inarbeit', 'In Arbeit', (d) => d.status === 'In Arbeit'], ['erledigt', 'Erledigt', (d) => d.status === 'Erledigt']],
-    rechnung: [['', 'Alle'], ['entwurf', 'Entwürfe', (d) => d.status === 'Entwurf'], ['offen', 'Offen', (d) => d.status === 'Versendet'], ['ueberfaellig', 'Überfällig', isOverdue], ['bezahlt', 'Bezahlt', (d) => d.status === 'Bezahlt'], ['storniert', 'Storniert', (d) => d.status === 'Storniert' || d.isStorno]],
+    rechnung: [['', 'Alle'], ['entwurf', 'Entwürfe', (d) => d.status === 'Entwurf'], ['offen', 'Offen', (d) => d.status === 'Versendet'], ['ueberfaellig', 'Überfällig', (d) => isOverdue(d, c)], ['bezahlt', 'Bezahlt', (d) => d.status === 'Bezahlt'], ['storniert', 'Storniert', (d) => d.status === 'Storniert' || d.isStorno]],
   }[kind];
   const pred = chips.find((x) => x[0] === f)?.[2];
   let list = pred ? all.filter(pred) : all;
@@ -712,7 +713,7 @@ function viewDocs(kind, params) {
   ${pageHead(KINDS[kind].plural, `<a class="btn primary" href="#/beleg/neu/${kind}">+ ${KINDS[kind].label}</a>`)}
   <div class="toolbar">${chipHtml}${searchBox('q', q, 'Kunde, Nummer, Betreff …')}</div>
   ${docList(list, { group: true })}
-  <p class="sum">Summe: <b>${eur(list.reduce((s, d) => s + calcTotals(d, c).gross, 0))}</b></p>`, kind);
+  <p class="sum">Summe: <b>${eur(list.reduce((s, d) => s + calcTotals(d, c).gross, 0))}</b>${kind === 'rechnung' ? ` · davon offen: <b>${eur(list.reduce((s, d) => s + payInfo(d, c).open, 0))}</b>` : ''}</p>`, kind);
   const qi = $('#q');
   qi.oninput = debounce(() => {
     sessionStorage.setItem('docQ' + kind, qi.value);
@@ -870,6 +871,7 @@ async function viewDoc(id, params, kindForNew) {
     }
   }
   refreshStdTexts(d, c);
+  if (d.kind === 'rechnung' && !d.locked && d.payQr === undefined) d.payQr = !!c.payQr;
   const isNew = id === 'neu';
   const locked = !!d.locked;
   const customers = db.all('customer', (k) => k.companyId === companyId).sort((a, b) => a.name.localeCompare(b.name));
@@ -880,9 +882,10 @@ async function viewDoc(id, params, kindForNew) {
   shell(`
   <div class="doc-layout ${previewOpen() ? 'pv-on' : ''}"><div class="editor">
   <div class="bar"><h1>${d.isCreditNote ? 'Storno' : esc(docTitle(d))} ${d.number ? 'Nr. ' + esc(d.number) : '(Entwurf)'}</h1>
-    <span><span class="badge ${esc(d.status)}">${esc(d.status)}</span>${locked ? ' <span class="badge einv">✓ E-Rechnung (ZUGFeRD)</span>' : ''}</span></div>
+    <span><span class="badge ${esc(d.status)}" id="docStatus">${esc(d.status)}</span>${locked ? ' <span class="badge einv">✓ E-Rechnung (ZUGFeRD)</span>' : ''}</span></div>
   ${flowHtml(d)}
   ${locked ? `<p class="info">Diese Rechnung ist abgeschlossen und kann nicht mehr geändert werden (GoBD). Für Korrekturen bitte stornieren.</p>` : ''}
+  ${moneyBoxHtml(d, c)}
   <form id="f" class="grid">
     <label class="field"><span>Kunde *</span><select name="customerId" ${dis} required>
       <option value="">– bitte wählen –</option>${locked ? '' : newCustOption}
@@ -915,6 +918,7 @@ async function viewDoc(id, params, kindForNew) {
 
   <form id="f2" class="grid">
     ${field('Zahlungsbedingungen', 'paymentTerms', d.paymentTerms, { type: 'textarea', full: true, attrs: dis })}
+    ${d.kind === 'rechnung' && !d.isStorno && !d.isCreditNote && (!locked || d.payQr) ? `<label class="field check full"><input type="checkbox" name="payQr" ${d.payQr ? 'checked' : ''} ${dis}><span>QR-Code zum Bezahlen aufdrucken${validIban(c.iban) ? '' : ` <small>(erscheint erst, wenn in den <a href="#/firma/${esc(c.id)}">Firmeneinstellungen</a> eine gültige IBAN steht)</small>`}</span></label>` : ''}
     ${field('Schlusstext', 'outro', d.outro, { type: 'textarea', full: true, attrs: dis })}
     ${(() => {
       const kOn = (key, def) => c.textsOn?.[key] !== false && (c.textsKinds?.[key]?.[d.kind] ?? def.includes(d.kind));
@@ -1157,6 +1161,38 @@ async function viewDoc(id, params, kindForNew) {
     };
   }
   wireCustomerSelect($('#f [name=customerId]'));
+  // Zahlungen und Mahnungen (nur abgeschlossene Rechnungen)
+  const redrawMoney = () => {
+    const b = $('#moneyBox');
+    if (!b) return;
+    b.outerHTML = moneyBoxHtml(d, c);
+    wireMoney();
+  };
+  const wireMoney = () =>
+    wireMoneyBox(d, {
+      company: c, pdfCompany: () => companyForDoc(), toast, openPdf, offerArchive,
+      onStatus: async (status) => {
+        d.status = status;
+        await db.put(d, { silent: true });
+        sync.scheduleSync();
+        if (!document.body.contains(fEl)) return;
+        fEl.elements.status.value = status;
+        showStatus();
+      },
+    });
+  const showStatus = () => {
+    const b = $('#docStatus');
+    b.className = 'badge ' + d.status;
+    b.textContent = d.status;
+  };
+  if (locked) {
+    wireMoney();
+    fEl.elements.status.addEventListener('change', (e) => {
+      d.status = e.target.value;
+      showStatus();
+      redrawMoney();
+    });
+  }
   for (const f of ['#f', '#f2']) {
     $(f).addEventListener('input', autosave);
     $(f).addEventListener('change', autosave);
@@ -1983,7 +2019,12 @@ async function viewCompany(id) {
       ${field('IBAN', 'iban', c.iban)}
       ${field('BIC', 'bic', c.bic)}
       ${field('Kontoinhaber (falls abweichend)', 'accountHolder', c.accountHolder)}
+      <label class="field check full"><input type="checkbox" name="payQr" ${c.payQr ? 'checked' : ''}><span>QR-Code zum Bezahlen auf neue Rechnungen und Mahnungen drucken</span></label>
+      <p class="muted small full">Der Kunde scannt den Code mit seiner Banking-App, Empfänger, IBAN, Betrag und Rechnungsnummer sind dann ausgefüllt. Bei jeder Rechnung kannst du ihn einzeln an- oder abschalten.</p>
     </div>
+    <h2>Zahlungserinnerung und Mahnung</h2>
+    <p class="muted">Vorgaben für neue Schreiben. Im einzelnen Schreiben kannst du alles noch ändern. Platzhalter: {NUMMER}, {DATUM} und {FAELLIG} der Rechnung, {BETRAG} = offener Betrag samt Mahngebühr, {FRIST} = neue Zahlungsfrist.</p>
+    <div class="grid">${dunningSettingsHtml(c)}</div>
     <h2>Logo & Fußzeile</h2>
     <p class="muted">Lade dein Logo hoch (PNG oder JPG). Es steht oben rechts auf der ersten Seite. Die Fußzeile wird aus deinen Stammdaten erzeugt oder du schreibst sie selbst (eine Zeile pro Zeile).</p>
     <div class="letterhead">
@@ -2081,7 +2122,7 @@ async function viewCompany(id) {
 
   const collect = () => {
     const data = formData($('#f'));
-    const out = { ...c, layout2: { ...L }, numbering: structuredClone(c.numbering || {}), texts: { ...(c.texts || {}) }, textsOn: { ...(c.textsOn || {}) }, textsKinds: structuredClone(c.textsKinds || {}) };
+    const out = { ...c, layout2: { ...L }, numbering: structuredClone(c.numbering || {}), texts: { ...(c.texts || {}) }, textsOn: { ...(c.textsOn || {}) }, textsKinds: structuredClone(c.textsKinds || {}), dunning: structuredClone(c.dunning || {}) };
     out.customTexts = $$('#customTexts [data-ct]').map((el) => ({
       id: el.dataset.ct,
       label: $('.ct-label', el).value.trim(),
@@ -2205,7 +2246,7 @@ async function viewCompany(id) {
     const cc = collect();
     const demo = {
       kind: 'rechnung', number: nextNumber('rechnung', { ...cc, id: c.id }), date: today(), serviceDate: today(), dueDate: addDays(today(), cc.paymentDays),
-      subject: 'Musterrechnung zur Layoutprüfung', intro: cc.texts.rechnungIntro, outro: cc.texts.outro, paymentTerms: paymentText(cc, addDays(today(), cc.paymentDays), 'rechnung'),
+      payQr: cc.payQr, subject: 'Musterrechnung zur Layoutprüfung', intro: cc.texts.rechnungIntro, outro: cc.texts.outro, paymentTerms: paymentText(cc, addDays(today(), cc.paymentDays), 'rechnung'),
       items: [
         { title: 'Arbeitszeit Geselle', desc: 'Montagearbeiten vor Ort', qty: 4, unit: 'HUR', price: 58, vat: 19 },
         { title: 'Material', desc: 'Kleinmaterial, Befestigungen', qty: 1, unit: 'LS', price: 42.5, vat: 19 },
