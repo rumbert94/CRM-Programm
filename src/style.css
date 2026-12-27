@@ -709,3 +709,17 @@ main .searchbox { background: var(--card); }
 .suggest { position: absolute; z-index: 200; list-style: none; margin: 0; padding: 0.3rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); max-height: 260px; overflow-y: auto; box-sizing: border-box; }
 .suggest button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text); font: inherit; padding: 0.6rem 0.7rem; border-radius: 8px; cursor: pointer; }
 .suggest button:hover { background: var(--soft); }
+
+/* Kundenauswahl mit Suche */
+.field:has(> .cust-pick) { position: relative; }
+.cust-pick { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; min-height: 44px; padding: 0.55rem 0.65rem; font: inherit; text-align: left; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.cust-pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cust-pick.none span { color: var(--muted); }
+.cust-pick .ic { flex: none; width: 18px; height: 18px; color: var(--muted); }
+.cust-pick:focus-visible { outline: 2px solid color-mix(in srgb, var(--primary) 50%, transparent); }
+select.cust-native { position: absolute; left: 0; bottom: 0; width: 1px; min-height: 1px; height: 1px; padding: 0; opacity: 0; pointer-events: none; }
+.overlay.top { align-items: flex-start; }
+.overlay.top .cust-sheet { max-height: 100%; border-radius: 0 0 14px 14px; padding-top: calc(1rem + env(safe-area-inset-top)); }
+@media (min-width: 700px) { .overlay.top .cust-sheet { max-height: 85%; margin-top: 5vh; border-radius: 14px; padding-top: 1rem; } }
+.cust-sheet .list a.on { background: var(--soft); }
+.cust-sheet .more { padding: 1rem; }

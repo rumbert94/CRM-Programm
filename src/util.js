@@ -208,3 +208,41 @@ export function docTitle(d) {
   return KINDS[d.kind].pdfTitle || KINDS[d.kind].label;
 }
 export const shortTitle = (d) => (d.isStorno ? 'Storno' : d.kind === 'rechnung' && d.invoiceType === 'abschlag' ? `${d.abschlagNo || 1}. Abschlag` : d.kind === 'rechnung' && d.invoiceType === 'schluss' ? 'Schlussrechnung' : KINDS[d.kind].label);
+
+// ---------- Kundensuche ----------
+// Schreibweisen angleichen: Groß/klein, ä = ae, ß = ss, „Str.“ = „Straße“
+const foldText = (t, umlaut) =>
+  String(t || '')
+    .toLowerCase()
+    .replace(/[äöü]/g, (ch) => ({ ä: 'a', ö: 'o', ü: 'u' })[ch] + umlaut)
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+const canonStreet = (t) => t.replace(/str\.?(?![a-z])/g, 'strasse ');
+const plain = (t) => t.replace(/[,;]/g, ' ').replace(/\./g, '');
+// Telefonnummern ohne Leerzeichen und Striche, +49 / 0049 = 0
+const foldPhone = (t) => String(t || '').replace(/\(0\)/g, '').replace(/[^\d+]/g, '').replace(/^(\+|00)49/, '0');
+
+const customerFields = (k) => [k.name, k.contact, k.street, k.street2, k.zip, k.city, k.number, k.phone, k.mobile, k.email, k.vatId, k.info];
+
+// Findet Kunden, bei denen jedes eingegebene Wort irgendwo in den Kundendaten
+// vorkommt. Treffer am Anfang eines Namensworts stehen oben.
+export function searchCustomers(list, query) {
+  const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de');
+  const q = foldText(String(query || '').normalize('NFC'), 'e').trim();
+  const words = plain(q.replace(/str\.(?=\S)/g, 'str ')).split(/\s+/).filter(Boolean);
+  if (!words.length) return [...list].sort(byName);
+  const phoneQ = /^[\d\s+/()-]+$/.test(q) ? foldPhone(q) : '';
+  const both = (t) => ['e', ''].map((u) => foldText(String(t || '').normalize('NFC'), u)).join(' ');
+  return list
+    .map((k) => {
+      const hay = plain(canonStreet(customerFields(k).map(both).join(' ; ')));
+      const phoneHit = phoneQ.length >= 3 && [k.phone, k.mobile].some((t) => foldPhone(t).includes(phoneQ));
+      if (!phoneHit && !words.every((w) => hay.includes(w))) return null;
+      const nameWords = plain(both(`${k.name || ''} ${k.contact || ''}`)).split(/[\s-]+/);
+      return { k, top: words.some((w) => nameWords.some((n) => n.startsWith(w))) ? 0 : 1 };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.top - b.top || byName(a.k, b.k))
+    .map((x) => x.k);
+}

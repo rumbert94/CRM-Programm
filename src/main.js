@@ -8,7 +8,7 @@ import { getAiKey, setAiKey } from './ai-key.js';
 import { quickMemo, memoPage, openCount as memoOpen } from './memo.js';
 import { taskBoxHtml, wireTaskBox, runningJobs, progress, progressBar, toggleTask, jobItemRow } from './tasks.js';
 import {
-  LAYOUT_DEFAULTS, OLD_PREFIXES, docTitle, shortTitle, round2, unitLabel, numberPrefix, docFileName, numberItems, esc, uid, eur, fmtDate, fmtDateTime, today, addDays, calcTotals, parseNum, hasEk, sellPrice, markupFrom, normMarkup, hasHours, laborRate, laborPrice, calcActive, calcPrice, UNITS, KINDS, STATUS, debounce, download, safeFile, fmtNum,
+  LAYOUT_DEFAULTS, OLD_PREFIXES, docTitle, shortTitle, round2, unitLabel, numberPrefix, docFileName, numberItems, esc, uid, eur, fmtDate, fmtDateTime, today, addDays, calcTotals, parseNum, hasEk, sellPrice, markupFrom, normMarkup, hasHours, laborRate, laborPrice, calcActive, calcPrice, UNITS, KINDS, STATUS, debounce, download, safeFile, fmtNum, searchCustomers,
 } from './util.js';
 
 const app = document.getElementById('app');
@@ -107,12 +107,12 @@ const clipLabel = () => {
 
 // Kundenauswahl: „＋ Neuen Kunden anlegen …“ direkt in der Liste und als
 // Knopf daneben. Öffnet ein kurzes Formular, ohne die Seite zu verlassen.
-function quickCustomerSheet(onCreated) {
+function quickCustomerSheet(onCreated, name = '') {
   const ov = document.createElement('div');
   ov.className = 'overlay';
   ov.innerHTML = `<div class="sheet"><div class="bar"><h2>Neuer Kunde</h2><button type="button" class="link" data-close>Abbrechen</button></div>
     <form id="qc" class="grid">
-      ${field('Name / Firma *', 'name', '', { attrs: 'required' })}
+      ${field('Name / Firma *', 'name', name, { attrs: 'required' })}
       ${field('Ansprechpartner', 'contact', '')}
       ${field('Straße, Nr.', 'street', '')}
       ${field('PLZ', 'zip', '', { attrs: 'inputmode="numeric"' })}
@@ -139,10 +139,104 @@ function quickCustomerSheet(onCreated) {
 const NEW_CUST = '__neu';
 const newCustOption = `<option value="${NEW_CUST}">＋ Neuen Kunden anlegen …</option>`;
 
+// Kunde suchen und antippen: Name, Straße, Ort, PLZ, Telefon, E-Mail …
+function pickCustomerSheet(customers, currentId, onPick, onNew) {
+  const ov = document.createElement('div');
+  ov.className = 'overlay top';
+  ov.innerHTML = `<div class="sheet cust-sheet"><div class="bar"><h2>Kunde wählen</h2><button type="button" class="link" data-close>Abbrechen</button></div>
+    <input class="search" id="cpQ" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Kunde suchen" placeholder="Name, Straße, Ort, Telefon …">
+    <ul class="list" id="cpList"></ul>
+    <div class="actions"><button type="button" class="btn" id="cpNew"></button></div></div>`;
+  document.body.appendChild(ov);
+  // Höhe an die Bildschirmtastatur anpassen, damit Treffer nicht dahinter liegen
+  const vv = window.visualViewport;
+  const fit = () => {
+    ov.style.height = vv.height + 'px';
+    ov.style.top = vv.offsetTop + 'px';
+  };
+  if (vv) {
+    fit();
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+  }
+  const close = () => {
+    vv?.removeEventListener('resize', fit);
+    vv?.removeEventListener('scroll', fit);
+    window.removeEventListener('hashchange', close);
+    ov.remove();
+  };
+  window.addEventListener('hashchange', close);
+  const qi = $('#cpQ', ov);
+  let hits = [];
+  const render = () => {
+    const q = qi.value.trim();
+    hits = searchCustomers(customers, q);
+    $('#cpList', ov).innerHTML = hits.length
+      ? hits.slice(0, 100).map((k) => {
+        const addr = [k.street, `${k.zip || ''} ${k.city || ''}`].map((x) => x?.trim()).filter(Boolean).join(', ');
+        return `<li><a class="row ${k.id === currentId ? 'on' : ''}" href="javascript:void 0" data-cust="${esc(k.id)}">${avatar(k.name)}<div class="row-main"><b>${esc(k.name)}</b><small>${esc([addr, k.contact].filter(Boolean).join(' · ') || k.number || '')}</small></div><small class="muted">${esc(k.phone || k.mobile || '')}</small></a></li>`;
+      }).join('') + (hits.length > 100 ? '<li class="empty more">Weitere Kunden: bitte Suche eingrenzen.</li>' : '')
+      : `<li class="empty more">${q ? 'Kein Kunde gefunden.' : 'Noch keine Kunden angelegt.'}</li>`;
+    $('#cpNew', ov).textContent = q && !hits.length ? `+ „${q}“ als neuen Kunden anlegen` : '+ Neuen Kunden anlegen';
+  };
+  const take = (id) => {
+    close();
+    onPick(id);
+  };
+  render();
+  qi.oninput = () => {
+    render();
+    $('.cust-sheet', ov).scrollTop = 0;
+  };
+  ov.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') close();
+    if (e.key === 'Enter' && e.target === qi) {
+      e.preventDefault();
+      if (qi.value.trim() && hits.length) take(hits[0].id);
+    }
+  });
+  ov.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-cust]');
+    if (row) {
+      e.preventDefault();
+      take(row.dataset.cust);
+    } else if (e.target === ov) close();
+  });
+  $('[data-close]', ov).onclick = close;
+  $('#cpNew', ov).onclick = () => {
+    const name = hits.length ? '' : qi.value.trim();
+    close();
+    onNew(name);
+  };
+  qi.focus();
+}
+
 function wireCustomerSelect(sel, onCreated) {
   if (!sel || sel.disabled) return;
   let prev = sel.value;
-  const open = () =>
+  // Statt der einfachen Auswahlliste öffnet ein Feld die Kundensuche.
+  // Das <select> bleibt unsichtbar im Formular und hält den gewählten Kunden.
+  const pick = document.createElement('button');
+  pick.type = 'button';
+  pick.className = 'cust-pick';
+  sel.classList.add('cust-native');
+  sel.tabIndex = -1;
+  sel.setAttribute('aria-hidden', 'true');
+  sel.before(pick);
+  const showPick = () => {
+    const chosen = sel.value && sel.value !== NEW_CUST;
+    pick.innerHTML = `<span>${chosen ? esc(sel.selectedOptions[0].textContent) : 'Kunde suchen …'}</span>${icon('search')}`;
+    pick.classList.toggle('none', !chosen);
+  };
+  showPick();
+  pick.onclick = () =>
+    pickCustomerSheet([...sel.options].map((o) => db.get(o.value)).filter(Boolean), sel.value, (id) => {
+      sel.value = id;
+      sel.dispatchEvent(new Event('input', { bubbles: true }));
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      pick.focus();
+    }, open);
+  const open = (name) =>
     quickCustomerSheet((k) => {
       const o = document.createElement('option');
       o.value = k.id;
@@ -150,19 +244,23 @@ function wireCustomerSelect(sel, onCreated) {
       sel.querySelector(`option[value="${NEW_CUST}"]`)?.after(o);
       sel.value = k.id;
       prev = k.id;
+      showPick();
       if (onCreated) onCreated(k);
       else {
         sel.dispatchEvent(new Event('input', { bubbles: true }));
         sel.dispatchEvent(new Event('change', { bubbles: true }));
       }
-    });
+    }, name);
   sel.addEventListener('input', (e) => sel.value === NEW_CUST && e.stopImmediatePropagation());
   sel.addEventListener('change', (e) => {
     if (sel.value === NEW_CUST) {
       e.stopImmediatePropagation();
       sel.value = prev;
       open();
-    } else prev = sel.value;
+    } else {
+      prev = sel.value;
+      showPick();
+    }
   });
   const btn = sel.closest('label')?.querySelector('[data-newcust]');
   if (btn) btn.onclick = (e) => {
@@ -505,14 +603,11 @@ function docList(docs, { group = false } = {}) {
 
 // ---------- Kunden ----------
 function viewCustomers() {
-  const q = (sessionStorage.getItem('custQ') || '').toLowerCase();
-  const list = db
-    .all('customer', (k) => k.companyId === companyId)
-    .filter((k) => !q || [k.name, k.contact, k.city, k.number, k.email, k.phone].join(' ').toLowerCase().includes(q))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const q = sessionStorage.getItem('custQ') || '';
+  const list = searchCustomers(db.all('customer', (k) => k.companyId === companyId), q);
   shell(`
   ${pageHead('Kunden', '<a class="btn primary" href="#/kunde/neu">+ Neuer Kunde</a>')}
-  <div class="toolbar"><span></span>${searchBox('q', q, 'Name, Ort, Telefon …')}</div>
+  <div class="toolbar"><span></span>${searchBox('q', q, 'Name, Straße, Ort, Telefon …')}</div>
   ${list.length ? `<ul class="list">${list.map((k) => `<li><a class="row" href="#/kunde/${k.id}">${avatar(k.name)}<div class="row-main"><b>${esc(k.name)}</b><small>${esc([k.number, `${k.zip || ''} ${k.city || ''}`].filter((x) => x?.trim()).join(' · '))}</small></div><small class="muted">${esc(k.phone || k.mobile || '')}</small>${icon('chevron', 'chev')}</a></li>`).join('')}</ul>` : '<p class="empty">Keine Kunden gefunden.</p>'}
   `, 'kunden');
   const qi = $('#q');
