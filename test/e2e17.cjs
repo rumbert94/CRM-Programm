@@ -35,18 +35,22 @@ async function setup(p) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
   const p = await ctx.newPage(); p.on('pageerror', (e) => errs.push(e.stack)); p.on('dialog', (d) => d.accept());
   await setup(p);
-  const shot = async (name, dark, pg = p) => { await pg.emulateMedia({ colorScheme: dark ? 'dark' : 'light' }); await pg.goto(U + '#/'); await pg.waitForTimeout(600); await pg.locator('.dash-kpis').scrollIntoViewIfNeeded(); await pg.waitForTimeout(200); await pg.screenshot({ path: 'test/shots/' + name + '.png', fullPage: true }); };
-  await shot('dash-hell');
-  await p.locator('.mchart').scrollIntoViewIfNeeded(); await p.waitForTimeout(300); await p.locator('.mc-col').nth(9).hover(); await p.waitForTimeout(200);
-  const tip = await p.locator('.dv-tip').innerText();
-  await p.locator('.mc-col').nth(9).screenshot({ path: 'test/shots/dash-col.png' }).catch(() => {});
-  await p.screenshot({ path: 'test/shots/dash-hover.png' });
-  await p.click('#dvTable'); const rows = await p.locator('.dv-table tbody tr').count(); await p.click('#dvTable');
-  await shot('dash-dunkel', true);
+  // Übersicht ohne „Offene Rechnungen“, Fälligkeitsliste und Dashboard
+  const check = async (name, pg, dark) => {
+    await pg.emulateMedia({ colorScheme: dark ? 'dark' : 'light' }); await pg.goto(U + '#/'); await pg.waitForSelector('.stats3');
+    await pg.waitForTimeout(3500); await pg.screenshot({ path: 'test/shots/' + name + '.png', fullPage: true });
+    const text = await pg.locator('main').innerText();
+    for (const w of ['Offene Rechnungen', 'Offene Posten', 'Dashboard', 'Umsatz', 'Angebotsquote']) if (text.includes(w)) errs.push(name + ': noch da: ' + w);
+    for (const w of ['Zuletzt bearbeitet', 'Überfällig', 'Offene Angebote', 'Laufende Aufträge']) if (!text.includes(w)) errs.push(name + ': fehlt: ' + w);
+    const rows = await pg.locator('main .list').first().locator('a').count(); if (rows !== 20) errs.push(name + ': Zeilen ' + rows);
+    const over = await pg.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    if (over > 0) errs.push(name + ': zu breit um ' + over);
+  };
+  await check('home-hell', p); await check('home-dunkel', p, true);
   const m = await b.newContext({ ...devices['Pixel 7'] }); const q = await m.newPage(); q.on('pageerror', (e) => errs.push(e.stack));
-  await setup(q);
-  await shot('dash-handy', false, q);
-  await q.locator('.mchart').scrollIntoViewIfNeeded(); await q.waitForTimeout(300); await q.evaluate(() => { window.__ev = []; for (const t of ['pointerenter','click','focus','blur','scroll']) addEventListener(t, (e) => __ev.push(t + ':' + (e.pointerType ?? '') + ':' + (e.target.className || e.target.nodeName)), true); }); await q.locator('.mc-col').nth(3).tap(); await q.waitForTimeout(200); const tip2 = await q.locator('.dv-tip').isVisible();
-  console.log(JSON.stringify({ tip, rows, tip2, errs }));
+  await setup(q); await check('home-handy', q);
+  await p.click('.stat[data-k="ueberfaellig"]'); await p.waitForURL(/f=ueberfaellig/);
+  console.log(JSON.stringify({ errs }));
   await b.close();
+  if (errs.length) process.exit(1);
 })();
