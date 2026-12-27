@@ -2,9 +2,10 @@
 // inkl. ZUGFeRD (PDF/A-3b mit eingebetteter factur-x.xml).
 import { PDFDocument, PDFName, PDFHexString, PDFString, AFRelationship, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import { calcTotals, fmtDate, unitLabel, KINDS, fmt2, LAYOUT_DEFAULTS, numberItems, round2, docTitle } from './util.js';
+import { calcTotals, fmtDate, unitLabel, KINDS, fmt2, LAYOUT_DEFAULTS, numberItems, round2, docTitle, parseNum } from './util.js';
 import { getFile } from './db.js';
 import { buildCII } from './einvoice.js';
+import { payData, payload, qrPath } from './qr.js';
 
 const MM = 72 / 25.4;
 const W = 210 * MM;
@@ -136,6 +137,23 @@ export function footerLines(c) {
     j([c.bankName, c.iban && 'IBAN ' + c.iban, c.bic && 'BIC ' + c.bic, c.vatId ? 'USt-ID-Nr.: ' + c.vatId : c.taxNumber && 'St.-Nr.: ' + c.taxNumber]),
     j([c.phone && 'Tel.: ' + c.phone, c.email && 'Mail: ' + c.email, c.web && 'Web: ' + c.web]),
   ].filter(Boolean);
+}
+
+// Block „Bequem per QR-Code bezahlen“: Code links, Zahlungsdaten im Klartext rechts
+const PAY_QR = 30 * MM;
+export const PAY_QR_H = PAY_QR + 22;
+export function drawPayQr({ page, text, left, y, bold, pay }) {
+  const { n, d } = qrPath(payload(pay));
+  const top = y + 8;
+  page.drawSvgPath(d, { x: left, y: top, scale: PAY_QR / n, color: rgb(0, 0, 0), borderWidth: 0 });
+  const tx = left + PAY_QR + 6 * MM;
+  text('Bequem bezahlen: QR-Code mit der Banking-App scannen', tx, y - 2, { f: bold, size: 9 });
+  const rows = [['Empfänger:', pay.name], ['IBAN:', pay.iban.replace(/(.{4})(?=.)/g, '$1 ')], pay.bic && ['BIC:', pay.bic], ['Betrag:', `${fmt2(pay.amount)} EUR`], ['Verwendungszweck:', pay.purpose]].filter(Boolean);
+  rows.forEach(([k, v], i) => {
+    text(k, tx, y - 18 - i * 12, { size: 9 });
+    text(v, tx + 30 * MM, y - 18 - i * 12, { size: 9 });
+  });
+  return top - PAY_QR - 22;
 }
 
 export async function buildPdf(doc, company, customer, { zugferd = false } = {}) {
@@ -384,6 +402,13 @@ export async function buildPdf(doc, company, customer, { zugferd = false } = {})
   if (doc.paymentTerms) {
     para(doc.paymentTerms);
     y -= 8;
+  }
+  if (doc.payQr && doc.kind === 'rechnung' && !doc.isStorno && !doc.isCreditNote) {
+    const pay = payData(company, round2(t.gross - parseNum(doc.prepaid || 0)), doc.number ? `Rechnung ${doc.number}` : 'Entwurf');
+    if (pay) {
+      ensure(PAY_QR_H);
+      y = drawPayQr({ page, text, left, y, bold, pay });
+    }
   }
   if (doc.outro) {
     para(doc.outro);

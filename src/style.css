@@ -723,3 +723,29 @@ select.cust-native { position: absolute; left: 0; bottom: 0; width: 1px; min-hei
 @media (min-width: 700px) { .overlay.top .cust-sheet { max-height: 85%; margin-top: 5vh; border-radius: 14px; padding-top: 1rem; } }
 .cust-sheet .list a.on { background: var(--soft); }
 .cust-sheet .more { padding: 1rem; }
+
+/* Zahlungen und Mahnungen in der Rechnung */
+.money-box { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); padding: 1rem 1.1rem 0.4rem; margin: 0.8rem 0 1.4rem; }
+.mb-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 0.8rem 1.5rem; flex-wrap: wrap; }
+.mb-state { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; }
+.mb-state small, .mb-sum { color: var(--muted); }
+.mb-open, .mb-done { font-size: 1.5rem; }
+.mb-open.late { color: var(--danger); }
+.mb-done { color: var(--ok); }
+.mb-sum { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; font-size: 0.9rem; }
+.mb-sum b { color: var(--text); }
+.money-box h3 { font-size: 0.9rem; margin: 1rem 0 0.4rem; }
+.mb-list { list-style: none; margin: 0; padding: 0; background: var(--soft); border-radius: 10px; }
+.mb-list li { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.4rem 0.5rem 0.9rem; }
+.mb-list li + li { border-top: 1px solid var(--line); }
+.mb-list li > div:first-child { flex: 1; min-width: 0; }
+.mb-list small { color: var(--muted); }
+.mb-list .link { min-height: 44px; min-width: 32px; }
+.pay-rest { display: grid; gap: 0.3rem; background: var(--soft); border-radius: 10px; padding: 0.7rem 0.9rem; }
+.pay-rest label { display: flex; align-items: center; gap: 0.6rem; min-height: 40px; cursor: pointer; }
+.pay-rest input { width: 22px; height: 22px; min-height: 0; flex: none; }
+.amount-box { display: flex; flex-direction: column; align-items: flex-end; }
+.amount-box small { white-space: nowrap; }
+.grid h3.full { grid-column: 1 / -1; margin: 0.8rem 0 0; font-size: 1rem; }
+@media (max-width: 600px) { .mb-list .right { white-space: normal; display: flex; flex-direction: column; align-items: flex-end; } }
+.grid > p.full { grid-column: 1 / -1; margin: 0; }

@@ -11,6 +11,8 @@ und lässt sich auf jedem Gerät „zum Startbildschirm hinzufügen“.
 - **Kunden** mit Notiz-Verlauf und Belegübersicht
 - **Angebot → Auftrag → Rechnung** per Klick, Positionen mit Einheiten, 19/7/0 % USt
 - **Rechnung abschließen**: feste Nummer, unveränderbar (GoBD), Storno per Stornorechnung
+- **Zahlungen** mit Datum, Teilzahlung, Skonto und offenem Rest; **Zahlungserinnerung und Mahnungen** als PDF
+- **QR-Code zum Bezahlen** (EPC-QR-Code), je Rechnung an- und abschaltbar
 - **§ 13b** (Bauleistungen, Reverse Charge) und **Kleinunternehmer § 19**
 - **ZUGFeRD 2.x / Factur-X, Profil EN 16931** (PDF/A-3 mit eingebetteter `factur-x.xml`)
 - **XRechnung 3.0** (CII-XML) für öffentliche Auftraggeber
